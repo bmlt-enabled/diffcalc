@@ -79,12 +79,15 @@ async function initializeDatabase() {
         CREATE INDEX IF NOT EXISTS idx_events_hash ON events(hash)
     `);
 
-    // Venue columns (added after launch): migrate existing databases in place.
+    // Columns added after launch: migrate existing databases in place.
     var venueColumns = [
         'venue_label TEXT',
         'venue_address TEXT',
         'venue_lat REAL',
-        'venue_lon REAL'
+        'venue_lon REAL',
+        // Attendee form fields: 'off' | 'optional' | 'required' (NULL = optional)
+        'email_mode TEXT',
+        'location_mode TEXT'
     ];
     for (var i = 0; i < venueColumns.length; i++) {
         try {
@@ -120,6 +123,14 @@ var ready = initializeDatabase().catch(function(err) {
     console.log("Database initialization error: " + err);
 });
 
+var FIELD_MODES = ['off', 'optional', 'required'];
+
+// Anything unknown (including NULL on rows saved before these settings
+// existed) means 'optional', which is how the form behaved before.
+function fieldMode(value) {
+    return FIELD_MODES.indexOf(value) === -1 ? 'optional' : value;
+}
+
 function rowToConfig(row) {
     return {
         title: row.title,
@@ -127,52 +138,51 @@ function rowToConfig(row) {
         venueLabel: row.venue_label || '',
         venueAddress: row.venue_address || '',
         venueLat: row.venue_lat == null ? null : Number(row.venue_lat),
-        venueLon: row.venue_lon == null ? null : Number(row.venue_lon)
+        venueLon: row.venue_lon == null ? null : Number(row.venue_lon),
+        emailMode: fieldMode(row.email_mode),
+        locationMode: fieldMode(row.location_mode)
     };
 }
 
 module.exports = {
+    'fieldMode': fieldMode,
+
     // Event configuration methods
-    // config: { title, message, venue? }. venue is { label, address, lat, lon };
-    // leave it undefined to keep the stored venue as it is.
+    // config: { title, message, emailMode?, locationMode?, venue? }. venue is
+    // { label, address, lat, lon }. Leave an optional key undefined to keep
+    // what is stored.
     'saveConfig': async function(hash, config, callback) {
         await ready;
         var db = getClient();
 
-        if (config.venue === undefined) {
-            await db.execute({
-                sql: `INSERT INTO events (hash, title, message, updated_at)
-                      VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-                      ON CONFLICT(hash) DO UPDATE SET
-                      title = excluded.title,
-                      message = excluded.message,
-                      updated_at = CURRENT_TIMESTAMP`,
-                args: [hash, config.title || '', config.message || '']
-            });
-        } else {
-            var venue = config.venue || {};
-            await db.execute({
-                sql: `INSERT INTO events (hash, title, message, venue_label, venue_address, venue_lat, venue_lon, updated_at)
-                      VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                      ON CONFLICT(hash) DO UPDATE SET
-                      title = excluded.title,
-                      message = excluded.message,
-                      venue_label = excluded.venue_label,
-                      venue_address = excluded.venue_address,
-                      venue_lat = excluded.venue_lat,
-                      venue_lon = excluded.venue_lon,
-                      updated_at = CURRENT_TIMESTAMP`,
-                args: [
-                    hash,
-                    config.title || '',
-                    config.message || '',
-                    venue.label || null,
-                    venue.address || null,
-                    venue.lat == null ? null : venue.lat,
-                    venue.lon == null ? null : venue.lon
-                ]
-            });
+        // Column names come only from this fixed list, never from input.
+        var fields = {
+            title: config.title || '',
+            message: config.message || ''
+        };
+        if (config.emailMode !== undefined) {
+            fields.email_mode = fieldMode(config.emailMode);
         }
+        if (config.locationMode !== undefined) {
+            fields.location_mode = fieldMode(config.locationMode);
+        }
+        if (config.venue !== undefined) {
+            var venue = config.venue || {};
+            fields.venue_label = venue.label || null;
+            fields.venue_address = venue.address || null;
+            fields.venue_lat = venue.lat == null ? null : venue.lat;
+            fields.venue_lon = venue.lon == null ? null : venue.lon;
+        }
+
+        var columns = Object.keys(fields);
+        await db.execute({
+            sql: 'INSERT INTO events (hash, ' + columns.join(', ') + ', updated_at) ' +
+                 'VALUES (?, ' + columns.map(function() { return '?'; }).join(', ') + ', CURRENT_TIMESTAMP) ' +
+                 'ON CONFLICT(hash) DO UPDATE SET ' +
+                 columns.map(function(c) { return c + ' = excluded.' + c; }).join(', ') +
+                 ', updated_at = CURRENT_TIMESTAMP',
+            args: [hash].concat(columns.map(function(c) { return fields[c]; }))
+        });
 
         if (callback != null) callback();
     },
@@ -182,7 +192,8 @@ module.exports = {
         var db = getClient();
 
         var result = await db.execute({
-            sql: `SELECT title, message, venue_label, venue_address, venue_lat, venue_lon
+            sql: `SELECT title, message, venue_label, venue_address, venue_lat, venue_lon,
+                         email_mode, location_mode
                   FROM events WHERE hash = ?`,
             args: [hash]
         });

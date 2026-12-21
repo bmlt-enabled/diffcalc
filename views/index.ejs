@@ -23,6 +23,14 @@
             <div class="alert" role="alert">Sorry, your clean time couldn't be saved. Please try again.</div>
             <% } %>
 
+            <% if (error === 'email-required') { %>
+            <div class="alert" role="alert">Please enter your email address.</div>
+            <% } %>
+
+            <% if (error === 'location-required') { %>
+            <div class="alert" role="alert">Please tell us where you traveled from.</div>
+            <% } %>
+
             <% if (error === 'invalid-date') { %>
             <div class="alert" role="alert">Please choose a real clean date that is not in the future.</div>
             <% } %>
@@ -42,15 +50,17 @@
                     <input class="input" type="text" name="lastname" id="LastName" maxlength="1" required autocomplete="off" autocapitalize="characters"/>
                 </div>
 
+                <% if (emailMode !== 'off') { %>
                 <div class="field">
-                    <label for="Email">Email <span class="field__hint">(optional)</span></label>
-                    <input class="input" type="email" name="email" id="Email" maxlength="50" autocomplete="email" inputmode="email"/>
+                    <label for="Email">Email<% if (emailMode === 'optional') { %> <span class="field__hint">(optional)</span><% } %></label>
+                    <input class="input" type="email" name="email" id="Email" maxlength="50" autocomplete="email" inputmode="email"<%- emailMode === 'required' ? ' required' : '' %>/>
                 </div>
+                <% } %>
 
                 <% if (travelEnabled) { %>
                 <div class="field">
-                    <label for="From">Where did you travel from? <span class="field__hint">(optional)</span></label>
-                    <input class="input" type="text" name="from" id="From" maxlength="200" placeholder="City, State" autocomplete="address-level2" autocapitalize="words"/>
+                    <label for="From">Where did you travel from?<% if (locationMode === 'optional') { %> <span class="field__hint">(optional)</span><% } %></label>
+                    <input class="input" type="text" name="from" id="From" maxlength="200" placeholder="City, State" autocomplete="address-level2" autocapitalize="words"<%- locationMode === 'required' ? ' required' : '' %>/>
                 </div>
                 <% } %>
 

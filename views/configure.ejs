@@ -42,6 +42,35 @@
                         </div>
                         <% } %>
 
+                        <%
+                        var fieldModes = [['off', 'Off (hidden)'], ['optional', 'Optional'], ['required', 'Required']];
+                        var currentEmailMode = (!!configuration && configuration.emailMode) || 'optional';
+                        var currentLocationMode = (!!configuration && configuration.locationMode) || 'optional';
+                        %>
+                        <div class="field">
+                            <label for="emailMode">Email field <span class="field__hint">(on the attendee form)</span></label>
+                            <div class="select">
+                                <select name="emailMode" id="emailMode">
+                                    <% fieldModes.forEach(function(m) { %>
+                                    <option value="<%= m[0] %>"<%= currentEmailMode === m[0] ? ' selected' : '' %>><%= m[1] %></option>
+                                    <% }); %>
+                                </select>
+                            </div>
+                        </div>
+
+                        <% if (travelEnabled) { %>
+                        <div class="field">
+                            <label for="locationMode">Location field <span class="field__hint">("Where did you travel from?"; shown once a venue is set)</span></label>
+                            <div class="select">
+                                <select name="locationMode" id="locationMode">
+                                    <% fieldModes.forEach(function(m) { %>
+                                    <option value="<%= m[0] %>"<%= currentLocationMode === m[0] ? ' selected' : '' %>><%= m[1] %></option>
+                                    <% }); %>
+                                </select>
+                            </div>
+                        </div>
+                        <% } %>
+
                         <button type="submit" class="button--block">Save configuration</button>
                     </form>
 
