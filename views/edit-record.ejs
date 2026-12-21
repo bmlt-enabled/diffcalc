@@ -28,10 +28,12 @@
                     <input class="input" type="text" name="lastname" id="LastName" maxlength="1" required value="<%= record.lastname %>"/>
                 </div>
 
+                <% if (showEmail) { %>
                 <div class="field">
                     <label for="Email">Email <span class="field__hint">(optional)</span></label>
                     <input class="input" type="email" name="email" id="Email" maxlength="50" value="<%= record.email || '' %>"/>
                 </div>
+                <% } %>
 
                 <% if (travelEnabled) { %>
                 <div class="field">

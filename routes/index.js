@@ -21,6 +21,26 @@ function venueReady(configuration) {
     Number.isFinite(configuration.venueLat) && Number.isFinite(configuration.venueLon);
 }
 
+// ---------- Attendee form fields: off | optional | required ----------
+
+function emailMode(configuration) {
+  return store.fieldMode(configuration && configuration.emailMode);
+}
+
+function locationMode(configuration) {
+  return store.fieldMode(configuration && configuration.locationMode);
+}
+
+// "Where did you travel from?" needs a geocoded venue and must not be turned off.
+function locationShown(configuration) {
+  return venueReady(configuration) && locationMode(configuration) !== 'off';
+}
+
+// A posted mode setting, or undefined (keep the stored one) if missing or bad.
+function postedMode(value) {
+  return ['off', 'optional', 'required'].indexOf(value) === -1 ? undefined : value;
+}
+
 // The event page URL, sent to the Geo API as the referrer.
 function eventUrl(req, hash) {
   return 'https://' + req.get('host') + '/' + hash;
@@ -93,7 +113,9 @@ router.get('/:hash', function(req, res, next) {
       res.render('index', {
         hash: req.params.hash,
         configuration: configuration,
-        travelEnabled: venueReady(configuration),
+        travelEnabled: locationShown(configuration),
+        emailMode: emailMode(configuration),
+        locationMode: locationMode(configuration),
         error: req.query.error || null
       });
     } else {
@@ -127,34 +149,58 @@ router.post("/:hash/submit", function(req, res, next) {
   // Use lowercase for key to make duplicate check case-insensitive
   var key = firstname.toLowerCase() + "_" + lastname.toLowerCase() + "_" + month + "-" + day + "-" + year;
 
-  // Check for duplicate before saving
-  store.get(hash, key, function(existing) {
-    if (existing) {
-      // Duplicate found - redirect back with error message
-      res.redirect('/' + hash + '?error=duplicate');
+  store.getConfig(hash, function(configuration) {
+    var askEmail = emailMode(configuration);
+    var askLocation = locationShown(configuration);
+    var email = typeof req.body.email === 'string' ? req.body.email.trim() : '';
+
+    if (askEmail === 'off') {
+      delete allFields.email;
     } else {
-      // No duplicate - calculate and save
-      var calculated = calculator.calculate(year, month, day);
-      store.getConfig(hash, async function(configuration) {
-        if (from && venueReady(configuration)) {
-          await applyTravel(allFields, from, configuration, eventUrl(req, hash));
-        }
-        store.save(hash, key, allFields, function(err) {
-          if (err) {
-            return res.redirect('/' + hash + '?error=save-failed');
-          }
-          res.render('submitted', { hash: hash, allFields: allFields, calculated: calculated });
-        });
-      });
+      allFields.email = email;
     }
+
+    // The browser enforces these too; check again in case it didn't.
+    if (askEmail === 'required' && !email) {
+      return res.redirect('/' + hash + '?error=email-required');
+    }
+    if (askLocation && locationMode(configuration) === 'required' && !from) {
+      return res.redirect('/' + hash + '?error=location-required');
+    }
+
+    // Check for duplicate before saving
+    store.get(hash, key, async function(existing) {
+      if (existing) {
+        // Duplicate found - redirect back with error message
+        return res.redirect('/' + hash + '?error=duplicate');
+      }
+
+      // No duplicate - calculate and save. A required location that can't be
+      // found still saves: the clean time matters more than the distance.
+      var calculated = calculator.calculate(year, month, day);
+      if (from && askLocation) {
+        await applyTravel(allFields, from, configuration, eventUrl(req, hash));
+      }
+      store.save(hash, key, allFields, function(err) {
+        if (err) {
+          return res.redirect('/' + hash + '?error=save-failed');
+        }
+        res.render('submitted', { hash: hash, allFields: allFields, calculated: calculated });
+      });
+    });
   });
 });
 
 router.get("/:hash/total", function(req, res, next) {
-  store.getAll(req.params.hash, function(results) {
-    var total = calculator.grandTotal(results);
+  store.getConfig(req.params.hash, function(configuration) {
+    store.getAll(req.params.hash, function(results) {
+      var total = calculator.grandTotal(results);
 
-    res.render('total', { total: total, travelEnabled: geo.isEnabled() } );
+      res.render('total', {
+        total: total,
+        travelEnabled: geo.isEnabled() && locationMode(configuration) !== 'off'
+      });
+    });
   });
 });
 
@@ -245,10 +291,16 @@ router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
   var hash = req.params.hash;
   var title = req.body.title;
   var message = req.body.message;
+  var modes = {
+    emailMode: postedMode(req.body.emailMode),
+    // Only on the form when the travel feature is on; undefined keeps it.
+    locationMode: postedMode(req.body.locationMode)
+  };
 
   if (!geo.isEnabled()) {
     // Feature off: leave any stored venue untouched.
-    return store.saveConfig(hash, { title: title, message: message }, function() {
+    var settings = Object.assign({ title: title, message: message }, modes);
+    return store.saveConfig(hash, settings, function() {
       res.redirect('/' + hash + '/configure');
     });
   }
@@ -273,12 +325,15 @@ router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
           venueLabel: venueText,
           venueAddress: ''
         });
+        if (modes.emailMode) typed.emailMode = modes.emailMode;
+        if (modes.locationMode) typed.locationMode = modes.locationMode;
         return renderConfigure(req, res, typed, 'not-found');
       }
       venue = { label: venueText, address: place.address, lat: place.lat, lon: place.lon };
     }
 
-    store.saveConfig(hash, { title: title, message: message, venue: venue }, async function() {
+    var settings = Object.assign({ title: title, message: message, venue: venue }, modes);
+    store.saveConfig(hash, settings, async function() {
       if (venue !== undefined) {
         await recalculateMiles(hash, { venueLat: venue.lat, venueLon: venue.lon });
       }
@@ -303,7 +358,8 @@ router.get("/:hash/record/edit/:key", requireAuth, function(req, res, next) {
         res.render('edit-record', {
           hash: req.params.hash,
           record: record,
-          travelEnabled: venueReady(configuration),
+          travelEnabled: locationShown(configuration),
+          showEmail: emailMode(configuration) !== 'off',
           error: req.query.error || null
         });
       } else {
@@ -341,7 +397,13 @@ router.post("/:hash/record/edit/:key", requireAuth, function(req, res, next) {
     store.get(hash, oldKey, async function(old) {
       var record = req.body;
 
-      if (!venueReady(configuration)) {
+      if (emailMode(configuration) === 'off') {
+        // The form had no email field: keep what the record already had.
+        delete record.email;
+        if (old && old.email !== undefined) record.email = old.email;
+      }
+
+      if (!locationShown(configuration)) {
         // The form had no "from" field: keep what the record already had.
         copyTravel(old, record);
       } else if (from && old && old.from === from && hasCoordinates(old)) {

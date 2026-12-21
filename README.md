@@ -35,6 +35,21 @@ Once it is on, set a **Venue location** on the event's configure page.
 The "Where did you travel from?" field appears on the event form after the
 venue has been found.
 
+### Attendee form fields
+
+The configure page sets, per event, whether the attendee form shows the
+**Email field** and the **Location field** ("Where did you travel from?"),
+and whether each one is required:
+
+- **Off (hidden)**: the field isn't shown and nothing is saved for it.
+- **Optional** (the default, and how existing events behave).
+- **Required**: the form can't be sent without it.
+
+The Location field setting needs the distance feature above and a venue.
+A required location that the Geo API can't find is still saved without a
+distance, so nobody is turned away. Turning a field off doesn't delete what
+earlier attendees entered, and editing a record keeps it.
+
 ### How to export keys and then restore
 _Export_
 ```shell
