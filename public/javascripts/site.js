@@ -15,7 +15,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Traveled from: City, State / Province, Country. In 'required' mode all
     // three must be filled in; in 'optional' mode City and State / Province
-    // go together, and Country alone (pre-filled from the venue) is no answer.
+    // go together, and Country alone (pre-selected from the venue) is no answer.
     var travel = document.getElementById('travel-from');
     var locationMode = travel ? travel.getAttribute('data-location-mode') : 'off';
     var city = document.getElementById('FromCity');

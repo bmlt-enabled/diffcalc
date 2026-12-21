@@ -17,6 +17,12 @@ process.env.GEO_API_KEY = 'sk-test-key';
 process.env.CONFIGURE_PASSWORD = 'pw';
 process.env.NODE_ENV = 'test';
 
+// The selected <option> of the Country dropdown.
+function selectedCountry(html) {
+    var select = html.match(/<select[^>]*id="FromCountry"[^]*?<\/select>/)[0];
+    return (select.match(/<option value="([^"]*)" selected>/) || [])[1];
+}
+
 var app = require('../app');
 var store = require('../middleware/store');
 
@@ -129,14 +135,14 @@ async function legacyVenueEvent(hash, mode) {
     });
 }
 
-test('an already-configured venue pre-fills Country without being re-saved', async function() {
+test('an already-configured venue pre-selects Country without being re-saved', async function() {
     await legacyVenueEvent('legacy', 'optional');
     var config = await getConfig('legacy');
     assert.equal(config.venueCountry, 'United States');
 
     var page = await request('GET', '/legacy');
     assert.equal(page.status, 200);
-    assert.match(page.body, /id="FromCountry"[^>]*value="United States"/);
+    assert.equal(selectedCountry(page.body), 'United States');
 });
 
 test('geocoding a venue on the configure page stores its country', async function() {
@@ -151,7 +157,40 @@ test('geocoding a venue on the configure page stores its country', async functio
     var config = await getConfig('toronto');
     assert.equal(config.venueAddress, '255 Front St W, Toronto, ON M5V 2W6, Canada');
     assert.equal(config.venueCountry, 'Canada');
-    assert.match((await request('GET', '/toronto')).body, /id="FromCountry"[^>]*value="Canada"/);
+    assert.equal(selectedCountry((await request('GET', '/toronto')).body), 'Canada');
+});
+
+test('a stored venue country that is not on the list falls back without crashing', async function() {
+    await saveConfig('odd', {
+        title: 'Odd', message: '', locationMode: 'optional',
+        venue: { label: 'V', address: '1 Main St, Atlantis', country: 'Atlantis', lat: 1, lon: 2 }
+    });
+    var page = await request('GET', '/odd');
+    assert.equal(page.status, 200);
+    assert.equal(selectedCountry(page.body), undefined);
+    assert.ok(!/Atlantis/.test(page.body));
+});
+
+test('a posted country that is not on the list is neither geocoded nor stored', async function() {
+    await legacyVenueEvent('unlisted', 'optional');
+    geoSearches = [];
+    var res = await request('POST', '/unlisted/submit', attendee('Fay', {
+        fromCity: 'Elmwood Park', fromState: 'NJ', fromCountry: 'Untied States'
+    }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(geoSearches, ['Elmwood Park, NJ']);
+    var record = await getRecord('unlisted', keyFor('Fay'));
+    assert.equal(record.from, 'Elmwood Park, NJ');
+    assert.ok(!/Untied/.test(JSON.stringify(record)));
+
+    await legacyVenueEvent('unlistedreq', 'required');
+    geoSearches = [];
+    res = await request('POST', '/unlistedreq/submit', attendee('Fay', {
+        fromCity: 'Elmwood Park', fromState: 'NJ', fromCountry: 'Untied States'
+    }));
+    assert.equal(res.headers.location, '/unlistedreq?error=location-required');
+    assert.deepEqual(geoSearches, []);
+    assert.equal(await getRecord('unlistedreq', keyFor('Fay')), null);
 });
 
 test('City, State / Province and Country are combined, geocoded and stored as "from"', async function() {

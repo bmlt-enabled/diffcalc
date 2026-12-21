@@ -3,6 +3,7 @@ var assert = require('node:assert/strict');
 var path = require('path');
 var ejs = require('ejs');
 var location = require('../middleware/location');
+var countries = require('../middleware/countries');
 
 // ---------- Venue country ----------
 
@@ -32,6 +33,34 @@ test('country from a geocoding result prefers the country component', function()
     assert.equal(location.countryFromResult(null), '');
 });
 
+test('a venue country that is not on the list comes back blank', function() {
+    assert.equal(location.countryFromAddress('1 Main St, Atlantis'), '');
+    assert.equal(location.countryFromResult({
+        formatted_address: '1 Main St, Atlantis',
+        address_components: [{ long_name: 'Atlantis', short_name: 'XX', types: ['country'] }]
+    }), '');
+});
+
+test('the country list is alphabetical, unique and matches its own lookups', function() {
+    var sorted = countries.COUNTRIES.slice().sort(function(a, b) { return a.localeCompare(b, 'en'); });
+    assert.deepEqual(countries.COUNTRIES, sorted);
+    assert.equal(new Set(countries.COUNTRIES).size, countries.COUNTRIES.length);
+    countries.COUNTRIES.forEach(function(name) { assert.equal(countries.find(name), name); });
+    var targets = Object.values(countries.ALIASES)
+        .concat(Object.keys(countries.NEIGHBOURS), Object.values(countries.NEIGHBOURS).flat());
+    targets.forEach(function(name) { assert.ok(countries.isListed(name), name); });
+});
+
+test('other spellings of a country map onto the list', function() {
+    assert.equal(countries.find('USA'), 'United States');
+    assert.equal(countries.find('The Bahamas'), 'Bahamas');
+    assert.equal(countries.find('St. Lucia'), 'Saint Lucia');
+    assert.equal(countries.find('Trinidad & Tobago'), 'Trinidad and Tobago');
+    assert.equal(countries.find('Côte d\u2019Ivoire'), 'Côte d\'Ivoire');
+    assert.equal(countries.find('Turkey'), 'Türkiye');
+    assert.equal(countries.find(null), '');
+});
+
 // ---------- Reading the posted City / State / Country ----------
 
 test('all three fields combine into one "from" string', function() {
@@ -40,7 +69,7 @@ test('all three fields combine into one "from" string', function() {
     assert.deepEqual(location.readLocation(body, 'required'), { from: 'Elmwood Park, NJ, United States', error: null });
 });
 
-test('optional: a pre-filled country alone means location was left out', function() {
+test('optional: a pre-selected country alone means location was left out', function() {
     var body = { fromCity: '', fromState: '  ', fromCountry: 'United States' };
     assert.deepEqual(location.readLocation(body, 'optional'), { from: '', error: null });
     assert.deepEqual(location.readLocation({}, 'optional'), { from: '', error: null });
@@ -61,6 +90,14 @@ test('optional: country may be cleared', function() {
     assert.deepEqual(location.readLocation(body, 'optional'), { from: 'Elmwood Park, NJ', error: null });
 });
 
+test('a country that is not on the list is treated as blank', function() {
+    ['Untied States', 'USA', 'united states', '<b>', ['Canada']].forEach(function(country) {
+        var body = { fromCity: 'Elmwood Park', fromState: 'NJ', fromCountry: country };
+        assert.deepEqual(location.readLocation(body, 'optional'), { from: 'Elmwood Park, NJ', error: null });
+        assert.deepEqual(location.readLocation(body, 'required'), { from: '', error: 'location-required' });
+    });
+});
+
 test('required: city, state / province and country are all needed', function() {
     [
         { fromCity: '', fromState: 'NJ', fromCountry: 'United States' },
@@ -79,8 +116,8 @@ test('non-string posted values are treated as blank', function() {
 
 test('each part is capped in length', function() {
     var long = 'x'.repeat(500);
-    var result = location.readLocation({ fromCity: long, fromState: long, fromCountry: long }, 'required');
-    assert.equal(result.from.length, location.MAX_PART_LENGTH * 3 + 4);
+    var result = location.readLocation({ fromCity: long, fromState: long, fromCountry: 'Canada' }, 'required');
+    assert.equal(result.from.length, location.MAX_PART_LENGTH * 2 + ', , Canada'.length);
 });
 
 // ---------- Attendee form ----------
@@ -92,50 +129,70 @@ function renderForm(locals) {
         travelEnabled: true,
         emailMode: 'off',
         locationMode: 'optional',
-        venueCountry: 'United States',
+        countryChoices: countries.choices('United States'),
         error: null
     }, locals));
 }
 
-function inputTag(html, id) {
-    var match = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'));
+function fieldTag(html, id) {
+    var match = html.match(new RegExp('<(?:input|select)[^>]*id="' + id + '"[^>]*>'));
     assert.ok(match, 'form has #' + id);
     return match[0];
+}
+
+function countryOptions(html) {
+    var select = html.match(/<select[^>]*id="FromCountry"[^]*?<\/select>/)[0];
+    return Array.from(select.matchAll(/<option value="([^"]*)"( selected)?>/g), function(match) {
+        return { value: match[1], selected: !!match[2] };
+    });
 }
 
 test('form has separate City, State / Province and Country fields with autofill hints', async function() {
     var html = await renderForm({});
     assert.ok(!/name="from"/.test(html), 'the single "from" input is gone');
-    assert.match(inputTag(html, 'FromCity'), /name="fromCity"/);
-    assert.match(inputTag(html, 'FromCity'), /autocomplete="address-level2"/);
-    assert.match(inputTag(html, 'FromState'), /name="fromState"/);
-    assert.match(inputTag(html, 'FromState'), /autocomplete="address-level1"/);
-    assert.match(inputTag(html, 'FromCountry'), /name="fromCountry"/);
-    assert.match(inputTag(html, 'FromCountry'), /autocomplete="country-name"/);
+    assert.match(fieldTag(html, 'FromCity'), /name="fromCity"/);
+    assert.match(fieldTag(html, 'FromCity'), /autocomplete="address-level2"/);
+    assert.match(fieldTag(html, 'FromState'), /name="fromState"/);
+    assert.match(fieldTag(html, 'FromState'), /autocomplete="address-level1"/);
+    assert.match(fieldTag(html, 'FromCountry'), /name="fromCountry"/);
+    assert.match(fieldTag(html, 'FromCountry'), /autocomplete="country-name"/);
 });
 
-test('Country is pre-filled from the venue and stays editable', async function() {
-    var html = await renderForm({ venueCountry: 'Canada' });
-    var country = inputTag(html, 'FromCountry');
-    assert.match(country, /value="Canada"/);
-    assert.ok(!/readonly|disabled/.test(country));
+test('Country is a dropdown with the venue country selected and listed first', async function() {
+    var html = await renderForm({ countryChoices: countries.choices('Canada') });
+    assert.ok(!/<input[^>]*fromCountry/.test(html), 'the text input is gone');
+    assert.ok(!/disabled/.test(fieldTag(html, 'FromCountry')));
+    var options = countryOptions(html);
+    assert.deepEqual(options.slice(0, 4), [
+        { value: '', selected: false },
+        { value: 'Canada', selected: true },
+        { value: 'United States', selected: false },
+        { value: 'Afghanistan', selected: false }
+    ]);
+    assert.equal(options.filter(function(o) { return o.selected; }).length, 1);
+    assert.equal(options.length, 3 + countries.COUNTRIES.length);
 });
 
-test('Country is escaped and blank without a venue country', async function() {
-    assert.match(inputTag(await renderForm({ venueCountry: '' }), 'FromCountry'), /value=""/);
-    assert.match(inputTag(await renderForm({ venueCountry: '"><b>' }), 'FromCountry'), /value="&#34;&gt;&lt;b&gt;"/);
+test('no country is pre-selected when the venue country is unknown or not on the list', async function() {
+    for (var name of ['', undefined, 'Atlantis', '"><b>']) {
+        var html = await renderForm({ countryChoices: countries.choices(name) });
+        var options = countryOptions(html);
+        assert.equal(options.length, 1 + countries.COUNTRIES.length);
+        assert.ok(!options.some(function(o) { return o.selected; }));
+        assert.ok(!/Near this event/.test(html));
+    }
 });
 
 test('required mode marks all three fields required; optional marks none', async function() {
     var required = await renderForm({ locationMode: 'required' });
     ['FromCity', 'FromState', 'FromCountry'].forEach(function(id) {
-        assert.match(inputTag(required, id), /\srequired/);
+        assert.match(fieldTag(required, id), /\srequired/);
     });
     assert.match(required, /data-location-mode="required"/);
 
     var optional = await renderForm({ locationMode: 'optional' });
     ['FromCity', 'FromState', 'FromCountry'].forEach(function(id) {
-        assert.ok(!/\srequired/.test(inputTag(optional, id)));
+        assert.ok(!/\srequired/.test(fieldTag(optional, id)));
     });
     assert.match(optional, /\(optional\)/);
 });

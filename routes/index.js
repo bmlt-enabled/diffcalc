@@ -4,6 +4,7 @@ var calculator = require('../middleware/calculator');
 var qrcode = require('../middleware/qrcode');
 var geo = require('../middleware/geo');
 var travelFrom = require('../middleware/location');
+var countries = require('../middleware/countries');
 var router = express.Router();
 
 // ---------- Distance traveled (BMLT Geo API) ----------
@@ -117,7 +118,7 @@ router.get('/:hash', function(req, res, next) {
         travelEnabled: locationShown(configuration),
         emailMode: emailMode(configuration),
         locationMode: locationMode(configuration),
-        venueCountry: configuration.venueCountry || '',
+        countryChoices: countries.choices(configuration.venueCountry),
         error: req.query.error || null
       });
     } else {
