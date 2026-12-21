@@ -2,7 +2,25 @@ var moment = require("moment");
 var monthDay = [ 31, -1, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 ];
 var _this = this;
 
+var EARTH_RADIUS_MILES = 3958.8;
+
+function toRadians(degrees) {
+    return degrees * Math.PI / 180;
+}
+
 var self = {
+    // Straight-line ("as the crow flies") distance between two points, in
+    // miles, using the haversine formula. Not rounded.
+    'distanceMiles': function(lat1, lon1, lat2, lon2) {
+        var dLat = toRadians(lat2 - lat1);
+        var dLon = toRadians(lon2 - lon1);
+        var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return EARTH_RADIUS_MILES * c;
+    },
+
     // A clean date must be a real calendar date (no Feb 31) and not after today.
     'isValidCleanDate' : function(year, month, day) {
         var y = Number(year), m = Number(month), d = Number(day);
@@ -70,16 +88,31 @@ var self = {
         var months = 0;
         var days = 0;
         var totalDays = 0;
+        var totalMiles = 0;
+        var travelerCount = 0;
+        var farthestMiles = 0;
 
         if (data == null) return {
             days: 0,
             months: 0,
             years: 0,
-            totalDays: 0
+            totalDays: 0,
+            totalMiles: 0,
+            travelerCount: 0,
+            farthestMiles: 0
         };
 
         Object.keys(data).forEach(function(key) {
             var val = JSON.parse(data[key]);
+
+            // Distance is independent of clean time: count it before the
+            // date check so a bad date doesn't hide how far someone came.
+            if (typeof val.miles === 'number' && Number.isFinite(val.miles)) {
+                totalMiles += val.miles;
+                travelerCount += 1;
+                farthestMiles = Math.max(farthestMiles, val.miles);
+            }
+
             var calculated = self.calculate(val.year, val.month, val.day);
 
             if (calculated === null) {
@@ -109,7 +142,10 @@ var self = {
             days: days,
             months: Math.floor(months),
             years: Math.floor(years),
-            totalDays: totalDays
+            totalDays: totalDays,
+            totalMiles: totalMiles,
+            travelerCount: travelerCount,
+            farthestMiles: farthestMiles
         };
     }
 };

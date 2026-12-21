@@ -40,6 +40,23 @@ async function initializeDatabase() {
         CREATE INDEX IF NOT EXISTS idx_events_hash ON events(hash)
     `);
 
+    // Venue columns (added after launch): migrate existing databases in place.
+    var venueColumns = [
+        'venue_label TEXT',
+        'venue_address TEXT',
+        'venue_lat REAL',
+        'venue_lon REAL'
+    ];
+    for (var i = 0; i < venueColumns.length; i++) {
+        try {
+            await db.execute('ALTER TABLE events ADD COLUMN ' + venueColumns[i]);
+        } catch (err) {
+            if (!/duplicate column/i.test(String(err && err.message))) {
+                throw err;
+            }
+        }
+    }
+
     // Submissions table for date entries
     await db.execute(`
         CREATE TABLE IF NOT EXISTS submissions (
@@ -56,42 +73,81 @@ async function initializeDatabase() {
     `);
 }
 
-// Initialize on module load
-initializeDatabase().catch(function(err) {
+// Initialize on module load. Every query waits for this so the first
+// request after a deploy never races the venue column migration.
+var ready = initializeDatabase().catch(function(err) {
     console.log("Database initialization error: " + err);
 });
 
+function rowToConfig(row) {
+    return {
+        title: row.title,
+        message: row.message,
+        venueLabel: row.venue_label || '',
+        venueAddress: row.venue_address || '',
+        venueLat: row.venue_lat == null ? null : Number(row.venue_lat),
+        venueLon: row.venue_lon == null ? null : Number(row.venue_lon)
+    };
+}
+
 module.exports = {
     // Event configuration methods
+    // config: { title, message, venue? }. venue is { label, address, lat, lon };
+    // leave it undefined to keep the stored venue as it is.
     'saveConfig': async function(hash, config, callback) {
+        await ready;
         var db = getClient();
 
-        await db.execute({
-            sql: `INSERT INTO events (hash, title, message, updated_at)
-                  VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-                  ON CONFLICT(hash) DO UPDATE SET
-                  title = excluded.title,
-                  message = excluded.message,
-                  updated_at = CURRENT_TIMESTAMP`,
-            args: [hash, config.title || '', config.message || '']
-        });
+        if (config.venue === undefined) {
+            await db.execute({
+                sql: `INSERT INTO events (hash, title, message, updated_at)
+                      VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                      ON CONFLICT(hash) DO UPDATE SET
+                      title = excluded.title,
+                      message = excluded.message,
+                      updated_at = CURRENT_TIMESTAMP`,
+                args: [hash, config.title || '', config.message || '']
+            });
+        } else {
+            var venue = config.venue || {};
+            await db.execute({
+                sql: `INSERT INTO events (hash, title, message, venue_label, venue_address, venue_lat, venue_lon, updated_at)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                      ON CONFLICT(hash) DO UPDATE SET
+                      title = excluded.title,
+                      message = excluded.message,
+                      venue_label = excluded.venue_label,
+                      venue_address = excluded.venue_address,
+                      venue_lat = excluded.venue_lat,
+                      venue_lon = excluded.venue_lon,
+                      updated_at = CURRENT_TIMESTAMP`,
+                args: [
+                    hash,
+                    config.title || '',
+                    config.message || '',
+                    venue.label || null,
+                    venue.address || null,
+                    venue.lat == null ? null : venue.lat,
+                    venue.lon == null ? null : venue.lon
+                ]
+            });
+        }
 
         if (callback != null) callback();
     },
 
     'getConfig': async function(hash, callback) {
+        await ready;
         var db = getClient();
 
         var result = await db.execute({
-            sql: `SELECT title, message FROM events WHERE hash = ?`,
+            sql: `SELECT title, message, venue_label, venue_address, venue_lat, venue_lon
+                  FROM events WHERE hash = ?`,
             args: [hash]
         });
 
         if (result.rows.length > 0) {
-            callback({
-                title: result.rows[0].title,
-                message: result.rows[0].message
-            });
+            callback(rowToConfig(result.rows[0]));
         } else {
             callback(null);
         }
@@ -99,6 +155,7 @@ module.exports = {
 
     // Submission methods
     'save': async function(hash, key, value, callback) {
+        await ready;
         var db = getClient();
 
         await db.execute({
@@ -110,6 +167,7 @@ module.exports = {
     },
 
     'getAll': async function(hash, callback) {
+        await ready;
         var db = getClient();
 
         var result = await db.execute({
@@ -126,6 +184,7 @@ module.exports = {
     },
 
     'export': async function(hash, callback) {
+        await ready;
         var db = getClient();
         var exportText = "";
 
@@ -147,6 +206,7 @@ module.exports = {
     },
 
     'get': async function(hash, key, callback) {
+        await ready;
         var db = getClient();
 
         var result = await db.execute({
@@ -162,6 +222,7 @@ module.exports = {
     },
 
     'delete': async function(hash, key, callback) {
+        await ready;
         var db = getClient();
 
         var result = await db.execute({

@@ -30,6 +30,18 @@
                             <textarea class="input" name="message" id="message" rows="10"><%= (!!configuration)?configuration.message:'' %></textarea>
                         </div>
 
+                        <% if (travelEnabled) { %>
+                        <div class="field">
+                            <label for="venue">Venue location <span class="field__hint">(address or city; attendees see how far they traveled)</span></label>
+                            <input class="input" type="text" name="venue" id="venue" maxlength="200" autocomplete="off" value="<%= (!!configuration && configuration.venueLabel) || '' %>"<%- venueError ? ' aria-invalid="true" aria-describedby="venue-error"' : '' %>>
+                            <% if (venueError) { %>
+                            <div class="alert field__alert" role="alert" id="venue-error">We couldn't find that location. Check the spelling or add a city and state. Nothing was saved.</div>
+                            <% } else if (!!configuration && configuration.venueAddress) { %>
+                            <p class="field__hint field__note">Found: <%= configuration.venueAddress %></p>
+                            <% } %>
+                        </div>
+                        <% } %>
+
                         <button type="submit" class="button--block">Save configuration</button>
                     </form>
 
@@ -55,6 +67,9 @@
                                     <th scope="col">Name</th>
                                     <th scope="col">Clean date</th>
                                     <th scope="col">Email</th>
+                                    <% if (travelEnabled) { %>
+                                    <th scope="col">From</th>
+                                    <% } %>
                                     <th scope="col"><span class="visually-hidden">Actions</span></th>
                                 </tr>
                             </thead>
@@ -64,6 +79,9 @@
                                     <td><strong><%= record.firstname %> <%= record.lastname %></strong></td>
                                     <td class="numeric" data-label="Clean date:"><%= record.month %>/<%= record.day %>/<%= record.year %></td>
                                     <td data-label="Email:"><%= record.email || '-' %></td>
+                                    <% if (travelEnabled) { %>
+                                    <td data-label="From:"><% if (typeof record.miles === 'number') { %><%= record.fromAddress %> <span class="muted">(<%= Number(record.miles).toLocaleString('en-US') %> mi)</span><% } else if (record.from) { %><%= record.from %> <span class="muted">(not found)</span><% } else { %>-<% } %></td>
+                                    <% } %>
                                     <td>
                                         <div class="table-actions">
                                             <a href="/<%=hash%>/record/edit/<%= encodeURIComponent(record._key) %>" class="button button--secondary button--small">Edit</a>

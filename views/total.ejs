@@ -20,6 +20,13 @@ function plural(n, one, many) { return n === 1 ? one : many; }
                 <li><span class="breakdown__value"><%= total.months %></span><span class="breakdown__label"><%= plural(total.months, 'month', 'months') %></span></li>
                 <li><span class="breakdown__value"><%= total.days %></span><span class="breakdown__label"><%= plural(total.days, 'day', 'days') %></span></li>
             </ul>
+
+            <% if (travelEnabled && total.travelerCount > 0) { %>
+            <div class="travel rise rise--late" aria-label="Distance traveled">
+                <p class="travel__figure"><%= Number(total.totalMiles).toLocaleString('en-US') %> <%= plural(total.totalMiles, 'mile', 'miles') %> <span class="travel__unit">traveled together</span></p>
+                <p class="travel__detail">Farthest: <%= Number(total.farthestMiles).toLocaleString('en-US') %> <%= plural(total.farthestMiles, 'mile', 'miles') %></p>
+            </div>
+            <% } %>
         </section>
 
         <footer class="stage__footer">

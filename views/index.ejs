@@ -43,6 +43,13 @@
                     <input class="input" type="email" name="email" id="Email" maxlength="50" autocomplete="email" inputmode="email"/>
                 </div>
 
+                <% if (travelEnabled) { %>
+                <div class="field">
+                    <label for="From">Where did you travel from? <span class="field__hint">(optional)</span></label>
+                    <input class="input" type="text" name="from" id="From" maxlength="200" placeholder="City, State" autocomplete="address-level2" autocapitalize="words"/>
+                </div>
+                <% } %>
+
                 <fieldset class="field">
                     <legend>Clean date</legend>
                     <div class="date-fields">

@@ -33,6 +33,16 @@
                     <input class="input" type="email" name="email" id="Email" maxlength="50" value="<%= record.email || '' %>"/>
                 </div>
 
+                <% if (travelEnabled) { %>
+                <div class="field">
+                    <label for="From">Traveled from <span class="field__hint">(optional)</span></label>
+                    <input class="input" type="text" name="from" id="From" maxlength="200" placeholder="City, State" value="<%= record.from || '' %>"/>
+                    <% if (typeof record.miles === 'number') { %>
+                    <p class="field__hint field__note"><%= record.fromAddress %>: <%= Number(record.miles).toLocaleString('en-US') %> <%= record.miles === 1 ? 'mile' : 'miles' %> from the venue</p>
+                    <% } %>
+                </div>
+                <% } %>
+
                 <fieldset class="field">
                     <legend>Clean date</legend>
                     <div class="date-fields">
