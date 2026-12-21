@@ -3,30 +3,17 @@
 // string that is geocoded and stored on the record, so existing records and
 // the organisers' edit page keep working with one text field.
 
-var MAX_PART_LENGTH = 100;
+var countries = require('./countries');
 
-// Short forms Google puts at the end of a formatted address, spelled the way
-// browser autofill (autocomplete="country-name") would fill them in.
-var COUNTRY_NAMES = {
-    'usa': 'United States',
-    'us': 'United States',
-    'u.s.': 'United States',
-    'u.s.a.': 'United States',
-    'uk': 'United Kingdom'
-};
+var MAX_PART_LENGTH = 100;
 
 function clean(value) {
     return (typeof value === 'string' ? value.trim() : '').slice(0, MAX_PART_LENGTH);
 }
 
-function normalizeCountry(name) {
-    var text = clean(name);
-    return COUNTRY_NAMES[text.toLowerCase()] || text;
-}
-
 // Country from a formatted address such as "123 Main St, Asheville, NC 28801, USA".
 // Google always ends a formatted address with the country. Used for venues
-// saved before the country was stored.
+// saved before the country was stored. '' if it isn't a country we list.
 function countryFromAddress(address) {
     if (typeof address !== 'string') return '';
     var parts = address.split(',').map(function(part) { return part.trim(); }).filter(Boolean);
@@ -34,18 +21,18 @@ function countryFromAddress(address) {
     var last = parts[parts.length - 1];
     // A trailing postal code or number is not a country.
     if (/\d/.test(last)) return '';
-    return normalizeCountry(last);
+    return countries.find(last);
 }
 
 // Country from one Google geocoding result: the "country" address component,
-// else the end of the formatted address.
+// else the end of the formatted address. '' if it isn't a country we list.
 function countryFromResult(result) {
     if (!result) return '';
     var components = Array.isArray(result.address_components) ? result.address_components : [];
     for (var i = 0; i < components.length; i++) {
         var component = components[i];
         if (component && Array.isArray(component.types) && component.types.indexOf('country') !== -1) {
-            var name = normalizeCountry(component.long_name || component.short_name);
+            var name = countries.find(component.long_name) || countries.find(component.short_name);
             if (name) return name;
         }
     }
@@ -60,12 +47,14 @@ function combine(city, state, country) {
 // 'optional' or 'required'. Resolves to { from, error }:
 //   from  - "City, State, Country" to geocode, or '' when location was omitted
 //   error - null, 'location-required' or 'location-incomplete'
-// Country is pre-filled from the venue, so it alone never counts as an answer.
+// Country is pre-selected from the venue, so it alone never counts as an answer.
+// A country that isn't one of the dropdown's options is treated as blank.
 function readLocation(body, mode) {
     body = body || {};
     var city = clean(body.fromCity);
     var state = clean(body.fromState);
     var country = clean(body.fromCountry);
+    if (!countries.isListed(country)) country = '';
 
     if (mode === 'required') {
         if (!city || !state || !country) {
@@ -84,7 +73,6 @@ function readLocation(body, mode) {
 module.exports = {
     POSTED_FIELDS: ['fromCity', 'fromState', 'fromCountry'],
     MAX_PART_LENGTH: MAX_PART_LENGTH,
-    normalizeCountry: normalizeCountry,
     countryFromAddress: countryFromAddress,
     countryFromResult: countryFromResult,
     combine: combine,

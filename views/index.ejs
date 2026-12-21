@@ -73,9 +73,23 @@
                             <label for="FromState">State / Province</label>
                             <input class="input" type="text" name="fromState" id="FromState" maxlength="100" autocomplete="address-level1" autocapitalize="words"<%- locationRequired %>/>
                         </div>
-                        <div class="place-part place-country">
+                        <div class="place-part place-country select">
                             <label for="FromCountry">Country</label>
-                            <input class="input" type="text" name="fromCountry" id="FromCountry" maxlength="100" autocomplete="country-name" autocapitalize="words" value="<%= venueCountry %>"<%- locationRequired %>/>
+                            <select name="fromCountry" id="FromCountry" autocomplete="country-name"<%- locationRequired %>>
+                                <option value="">Choose a country</option>
+                                <% if (countryChoices.nearby.length) { %>
+                                <optgroup label="Near this event">
+                                    <% countryChoices.nearby.forEach(function(name) { %>
+                                    <option value="<%= name %>"<%= name === countryChoices.selected ? ' selected' : '' %>><%= name %></option>
+                                    <% }); %>
+                                </optgroup>
+                                <% } %>
+                                <optgroup label="All countries">
+                                    <% countryChoices.all.forEach(function(name) { %>
+                                    <option value="<%= name %>"><%= name %></option>
+                                    <% }); %>
+                                </optgroup>
+                            </select>
                         </div>
                     </div>
                 </fieldset>

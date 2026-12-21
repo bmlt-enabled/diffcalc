@@ -1,5 +1,6 @@
 var { createClient } = require("@libsql/client");
 var travelFrom = require("./location");
+var countries = require("./countries");
 
 // Create Turso client - connection is managed internally
 var client = null;
@@ -141,8 +142,9 @@ function rowToConfig(row) {
         venueAddress: row.venue_address || '',
         venueLat: row.venue_lat == null ? null : Number(row.venue_lat),
         venueLon: row.venue_lon == null ? null : Number(row.venue_lon),
-        // Venues saved before the country was stored: read it off the address.
-        venueCountry: row.venue_country || travelFrom.countryFromAddress(row.venue_address),
+        // Venues saved before the country was stored (or with a name that isn't
+        // on the list): read it off the address.
+        venueCountry: countries.find(row.venue_country) || travelFrom.countryFromAddress(row.venue_address),
         emailMode: fieldMode(row.email_mode),
         locationMode: fieldMode(row.location_mode)
     };
