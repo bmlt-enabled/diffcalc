@@ -38,6 +38,14 @@ is pre-filled with the venue's country, and visitors from elsewhere can
 change it. The three are geocoded and stored together as one
 "City, State, Country" place.
 
+The **Total time** page then also shows a map: one dot per place people
+traveled from (with a number when several share it) and a pin for the
+venue. It never shows names or dates. The map is drawn on the server from
+an outline bundled in `middleware/map-data.json`, so it works on venue
+Wi-Fi without any map service. The outline is
+[Natural Earth](https://www.naturalearthdata.com/) data (public domain);
+`node scripts/build-map-data.js` rebuilds it.
+
 ### Attendee form fields
 
 The configure page sets, per event, whether the attendee form shows the

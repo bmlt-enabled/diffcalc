@@ -10,22 +10,28 @@ function plural(n, one, many) { return n === 1 ? one : many; }
     <main class="stage">
         <%- include('partials/masthead') %>
 
-        <section class="stage__body" aria-labelledby="total-title">
-            <h1 id="total-title" class="eyebrow">Combined clean time in this room</h1>
+        <section class="stage__body<%= map ? ' stage__body--map' : '' %>" aria-labelledby="total-title">
+            <div class="stage__figures">
+                <h1 id="total-title" class="eyebrow">Combined clean time in this room</h1>
 
-            <p class="figure rise"><%= Number(total.totalDays).toLocaleString('en-US') %><span class="figure__unit"><%= plural(total.totalDays, 'day', 'days') %> clean, together</span></p>
+                <p class="figure rise"><%= Number(total.totalDays).toLocaleString('en-US') %><span class="figure__unit"><%= plural(total.totalDays, 'day', 'days') %> clean, together</span></p>
 
-            <ul class="breakdown rise rise--late" aria-label="Breakdown">
-                <li><span class="breakdown__value"><%= total.years %></span><span class="breakdown__label"><%= plural(total.years, 'year', 'years') %></span></li>
-                <li><span class="breakdown__value"><%= total.months %></span><span class="breakdown__label"><%= plural(total.months, 'month', 'months') %></span></li>
-                <li><span class="breakdown__value"><%= total.days %></span><span class="breakdown__label"><%= plural(total.days, 'day', 'days') %></span></li>
-            </ul>
+                <ul class="breakdown rise rise--late" aria-label="Breakdown">
+                    <li><span class="breakdown__value"><%= total.years %></span><span class="breakdown__label"><%= plural(total.years, 'year', 'years') %></span></li>
+                    <li><span class="breakdown__value"><%= total.months %></span><span class="breakdown__label"><%= plural(total.months, 'month', 'months') %></span></li>
+                    <li><span class="breakdown__value"><%= total.days %></span><span class="breakdown__label"><%= plural(total.days, 'day', 'days') %></span></li>
+                </ul>
 
-            <% if (travelEnabled && total.travelerCount > 0) { %>
-            <div class="travel rise rise--late" aria-label="Distance traveled">
-                <p class="travel__figure"><%= Number(total.totalMiles).toLocaleString('en-US') %> <%= plural(total.totalMiles, 'mile', 'miles') %> <span class="travel__unit">traveled together</span></p>
-                <p class="travel__detail">Farthest: <%= Number(total.farthestMiles).toLocaleString('en-US') %> <%= plural(total.farthestMiles, 'mile', 'miles') %></p>
+                <% if (travelEnabled && total.travelerCount > 0) { %>
+                <div class="travel rise rise--late" aria-label="Distance traveled">
+                    <p class="travel__figure"><%= Number(total.totalMiles).toLocaleString('en-US') %> <%= plural(total.totalMiles, 'mile', 'miles') %> <span class="travel__unit">traveled together</span></p>
+                    <p class="travel__detail">Farthest: <%= Number(total.farthestMiles).toLocaleString('en-US') %> <%= plural(total.farthestMiles, 'mile', 'miles') %></p>
+                </div>
+                <% } %>
             </div>
+
+            <% if (map) { %>
+            <%- include('partials/travel-map', { map: map }) %>
             <% } %>
         </section>
 
