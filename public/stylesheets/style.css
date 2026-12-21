@@ -476,6 +476,7 @@ textarea.input {
   .place-fields .place-city    { grid-area: city; }
   .place-fields .place-state   { grid-area: state; }
   .place-fields .place-country { grid-area: country; }
+  .place-fields noscript       { grid-column: 1 / -1; }
 }
 
 /* ---------- Buttons ---------- */

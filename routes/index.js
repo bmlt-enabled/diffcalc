@@ -5,6 +5,7 @@ var qrcode = require('../middleware/qrcode');
 var geo = require('../middleware/geo');
 var travelFrom = require('../middleware/location');
 var countries = require('../middleware/countries');
+var states = require('../middleware/states');
 var travelMap = require('../middleware/travel-map');
 var router = express.Router();
 
@@ -120,6 +121,7 @@ router.get('/:hash', function(req, res, next) {
         emailMode: emailMode(configuration),
         locationMode: locationMode(configuration),
         countryChoices: countries.choices(configuration.venueCountry),
+        stateChoices: states.choices(configuration.venueCountry, configuration.venueState),
         error: req.query.error || null
       });
     } else {
@@ -334,7 +336,7 @@ router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
     if (venueText === oldLabel && (venueText === '' || venueReady(existing))) {
       venue = undefined;
     } else if (venueText === '') {
-      venue = { label: null, address: null, country: null, lat: null, lon: null };
+      venue = { label: null, address: null, country: null, state: null, lat: null, lon: null };
     } else {
       var place = await geo.geocode(venueText, eventUrl(req, hash));
       if (!place) {
@@ -349,7 +351,7 @@ router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
         if (modes.locationMode) typed.locationMode = modes.locationMode;
         return renderConfigure(req, res, typed, 'not-found');
       }
-      venue = { label: venueText, address: place.address, country: place.country, lat: place.lat, lon: place.lon };
+      venue = { label: venueText, address: place.address, country: place.country, state: place.state, lat: place.lat, lon: place.lon };
     }
 
     var settings = Object.assign({ title: title, message: message, venue: venue }, modes);

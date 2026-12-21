@@ -35,8 +35,18 @@ Once it is on, set a **Venue location** on the event's configure page.
 The "Where did you travel from?" fields (City, State / Province and
 Country) appear on the event form after the venue has been found. Country
 is a dropdown with the venue's country already selected, and visitors from
-elsewhere can pick theirs (the list is in `middleware/countries.js`). The
-three are geocoded and stored together as one "City, State, Country" place.
+elsewhere can pick theirs (the list is in `middleware/countries.js`).
+
+State / Province is a dropdown for the United States and Canada (the lists
+are in `middleware/states.js`), with the venue's state or province already
+selected, and free text for every other country. It follows the chosen
+country; without JavaScript, an extra text field takes the state or province
+of visitors from another country. For a country with a list, the server
+accepts only what is on it, by postal abbreviation or full name, and treats
+anything else as blank.
+
+The three are geocoded and stored together as one "City, State, Country"
+place, with the abbreviation for listed states ("Paramus, NJ, United States").
 
 The **Total time** page then also shows a map: one dot per place people
 traveled from (with a number when several share it) and a pin for the
@@ -55,8 +65,8 @@ and whether each one is required:
 - **Off (hidden)**: the field isn't shown and nothing is saved for it.
 - **Optional** (the default, and how existing events behave). For the
   location, a city needs its state or province (a bare town name can
-  geocode to the wrong state); leaving both blank skips the location even
-  though Country is pre-selected.
+  geocode to the wrong state); leaving City blank skips the location, even
+  though State / Province and Country are pre-selected.
 - **Required**: the form can't be sent without it. For the location that
   means City, State / Province and Country.
 
