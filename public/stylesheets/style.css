@@ -861,6 +861,18 @@ input[type="submit"]:active {
 
 .table-actions form { display: contents; }
 
+/* Rows and blocks the records search hides; the stacked-card layout below
+   sets display on table parts, which would otherwise override [hidden]. */
+.table-wrap[hidden],
+.table tr[hidden],
+.empty[hidden] { display: none; }
+
+.records-search .input {
+  min-height: auto;
+  padding-block: var(--space-2);
+  font-size: var(--text-sm);
+}
+
 .empty {
   padding: var(--space-5);
   text-align: center;
