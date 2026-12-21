@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <%- include('partials/head', { title: 'Configure' }) %>
+    <script src="/javascripts/records-filter.js" defer></script>
 </head>
 <body>
     <main class="shell shell--wide">
@@ -85,12 +86,16 @@
                     <div class="toolbar">
                         <h2 id="records-title" class="card__title">Submitted records</h2>
                         <% if (records && records.length > 0) { %>
-                        <span class="muted"><%= records.length %> record(s)</span>
+                        <span class="muted" id="records-count" aria-live="polite"><%= records.length %> record(s)</span>
                         <% } %>
                     </div>
                     <% if (records && records.length > 0) { %>
+                    <div class="records-search" role="search">
+                        <label for="records-search" class="visually-hidden">Search records</label>
+                        <input class="input" type="search" id="records-search" placeholder="Search by name, date, email<%= travelEnabled ? ', or location' : '' %>" autocomplete="off" spellcheck="false" aria-controls="records-table">
+                    </div>
                     <div class="table-wrap">
-                        <table class="table">
+                        <table class="table" id="records-table">
                             <thead>
                                 <tr>
                                     <th scope="col">Name</th>
@@ -103,8 +108,17 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <% records.forEach(function(record) { %>
-                                <tr>
+                                <% records.forEach(function(record) {
+                                    var searchText = [
+                                        record.firstname + ' ' + record.lastname,
+                                        record.month + '/' + record.day + '/' + record.year,
+                                        record.email || ''
+                                    ];
+                                    if (travelEnabled) {
+                                        searchText.push(record.from || '', record.fromAddress || '');
+                                    }
+                                %>
+                                <tr data-search="<%= searchText.join(' ') %>">
                                     <td><strong><%= record.firstname %> <%= record.lastname %></strong></td>
                                     <td class="numeric" data-label="Clean date:"><%= record.month %>/<%= record.day %>/<%= record.year %></td>
                                     <td data-label="Email:"><%= record.email || '-' %></td>
@@ -125,6 +139,7 @@
                             </tbody>
                         </table>
                     </div>
+                    <p class="empty" id="records-empty" hidden>No matching records.</p>
                     <% } else { %>
                     <p class="empty">No records submitted yet.</p>
                     <% } %>
