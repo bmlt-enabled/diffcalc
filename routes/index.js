@@ -5,6 +5,7 @@ var qrcode = require('../middleware/qrcode');
 var geo = require('../middleware/geo');
 var travelFrom = require('../middleware/location');
 var countries = require('../middleware/countries');
+var travelMap = require('../middleware/travel-map');
 var router = express.Router();
 
 // ---------- Distance traveled (BMLT Geo API) ----------
@@ -208,9 +209,15 @@ router.get("/:hash/total", function(req, res, next) {
   store.getConfig(req.params.hash, function(configuration) {
     store.getAll(req.params.hash, function(results) {
       var total = calculator.grandTotal(results);
+      // This page is projected in the room: the view gets places and counts,
+      // never the records themselves.
+      var map = locationShown(configuration)
+        ? travelMap.build(travelMap.originsFrom(results), { lat: configuration.venueLat, lon: configuration.venueLon })
+        : null;
 
       res.render('total', {
         total: total,
+        map: map,
         travelEnabled: geo.isEnabled() && locationMode(configuration) !== 'off'
       });
     });

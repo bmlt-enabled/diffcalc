@@ -276,3 +276,63 @@ test('the edit page still shows a record\'s combined "from"', async function() {
     assert.equal(page.status, 200);
     assert.match(page.body, /name="from"[^>]*value="Elmwood Park, NJ, United States"/);
 });
+
+// ---------- Total page map ----------
+
+function saveRecord(hash, name, travel) {
+    return new Promise(function(resolve) {
+        store.save(hash, keyFor(name), Object.assign(attendee(name), travel), resolve);
+    });
+}
+
+function dots(body) {
+    var svg = body.match(/<svg class="travel-map__svg"[\s\S]*?<\/svg>/);
+    return svg ? svg[0].match(/class="travel-map__dot"/g).length : 0;
+}
+
+var ELMWOOD = { from: 'Elmwood Park, NJ', fromAddress: 'Elmwood Park, NJ 07407, USA', fromLat: 40.9040, fromLon: -74.1185, miles: 2 };
+var TORONTO = { from: 'Toronto, ON', fromAddress: 'Toronto, ON, Canada', fromLat: 43.6532, fromLon: -79.3832, miles: 335 };
+
+test('total page maps one dot per origin plus the venue, with no personal details', async function() {
+    await legacyVenueEvent('map', 'optional');
+    await saveRecord('map', 'Zebulon', ELMWOOD);
+    await saveRecord('map', 'Quentin', ELMWOOD);
+    await saveRecord('map', 'Wilhelmina', TORONTO);
+    await saveRecord('map', 'Xavier', {});
+
+    var page = await request('GET', '/map/total');
+    assert.equal(page.status, 200);
+    assert.equal(dots(page.body), 2);
+    assert.match(page.body, /class="travel-map__count"[^>]*>2</);
+    assert.match(page.body, /Map of the 2 places/);
+    var svg = page.body.match(/<svg class="travel-map__svg"[\s\S]*?<\/svg>/)[0];
+    assert.equal(svg.match(/class="travel-map__venue"/g).length, 1);
+    assert.doesNotMatch(page.body, /Zebulon|Quentin|Wilhelmina|Xavier|2010|Elmwood|Toronto/i);
+});
+
+test('total page has no map without geocoded records, without a venue, or with the location off', async function() {
+    await legacyVenueEvent('map-empty', 'optional');
+    await saveRecord('map-empty', 'Ann', {});
+
+    await legacyVenueEvent('map-off', 'off');
+    await saveRecord('map-off', 'Ann', ELMWOOD);
+
+    await saveConfig('map-no-venue', { title: 'No venue', message: '' });
+    await saveRecord('map-no-venue', 'Ann', ELMWOOD);
+
+    for (var hash of ['map-empty', 'map-off', 'map-no-venue', 'map-never-configured']) {
+        var page = await request('GET', '/' + hash + '/total');
+        assert.equal(page.status, 200, hash);
+        assert.doesNotMatch(page.body, /travel-map/, hash);
+    }
+});
+
+test('total page has no map when the travel feature is off', async function() {
+    var key = process.env.GEO_API_KEY;
+    delete process.env.GEO_API_KEY;
+    try {
+        assert.doesNotMatch((await request('GET', '/map/total')).body, /travel-map/);
+    } finally {
+        process.env.GEO_API_KEY = key;
+    }
+});
