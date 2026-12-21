@@ -32,8 +32,11 @@ distance figure are hidden and the app behaves as before. The key is only
 ever sent from the server to the Geo API; it never reaches the browser.
 
 Once it is on, set a **Venue location** on the event's configure page.
-The "Where did you travel from?" field appears on the event form after the
-venue has been found.
+The "Where did you travel from?" fields (City, State / Province and
+Country) appear on the event form after the venue has been found. Country
+is pre-filled with the venue's country, and visitors from elsewhere can
+change it. The three are geocoded and stored together as one
+"City, State, Country" place.
 
 ### Attendee form fields
 
@@ -42,8 +45,12 @@ The configure page sets, per event, whether the attendee form shows the
 and whether each one is required:
 
 - **Off (hidden)**: the field isn't shown and nothing is saved for it.
-- **Optional** (the default, and how existing events behave).
-- **Required**: the form can't be sent without it.
+- **Optional** (the default, and how existing events behave). For the
+  location, a city needs its state or province (a bare town name can
+  geocode to the wrong state); leaving both blank skips the location even
+  though Country is pre-filled.
+- **Required**: the form can't be sent without it. For the location that
+  means City, State / Province and Country.
 
 The Location field setting needs the distance feature above and a venue.
 A required location that the Geo API can't find is still saved without a

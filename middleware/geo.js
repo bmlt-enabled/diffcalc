@@ -6,6 +6,8 @@
 // error, malformed JSON) resolves to null so callers can carry on without a
 // location.
 
+var travelFrom = require('./location');
+
 var TIMEOUT_MS = 3000;
 
 function config() {
@@ -22,7 +24,8 @@ function isEnabled() {
     return config() !== null;
 }
 
-// Geocode free text. Resolves to { address, lat, lon } or null.
+// Geocode free text. Resolves to { address, country, lat, lon } or null.
+// country is '' when the result doesn't name one.
 async function geocode(search, referrer) {
     var cfg = config();
     var text = (search || '').trim();
@@ -70,6 +73,7 @@ async function geocode(search, referrer) {
 
         return {
             address: result.formatted_address || text,
+            country: travelFrom.countryFromResult(result),
             lat: lat,
             lon: lon
         };
