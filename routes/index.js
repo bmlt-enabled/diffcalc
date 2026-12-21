@@ -139,8 +139,12 @@ router.post("/:hash/submit", function(req, res, next) {
         if (from && venueReady(configuration)) {
           await applyTravel(allFields, from, configuration, eventUrl(req, hash));
         }
-        store.save(hash, key, allFields);
-        res.render('submitted', { hash: hash, allFields: allFields, calculated: calculated });
+        store.save(hash, key, allFields, function(err) {
+          if (err) {
+            return res.redirect('/' + hash + '?error=save-failed');
+          }
+          res.render('submitted', { hash: hash, allFields: allFields, calculated: calculated });
+        });
       });
     }
   });
