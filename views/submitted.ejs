@@ -23,6 +23,10 @@ function plural(n, one, many) { return n === 1 ? one : many; }
                     <li><span class="breakdown__value"><%= calculated.months %></span><span class="breakdown__label"><%= plural(calculated.months, 'month', 'months') %></span></li>
                     <li><span class="breakdown__value"><%= calculated.days %></span><span class="breakdown__label"><%= plural(calculated.days, 'day', 'days') %></span></li>
                 </ul>
+
+                <% if (typeof allFields.miles === 'number') { %>
+                <p class="travel-line">You traveled <strong><%= Number(allFields.miles).toLocaleString('en-US') %> <%= plural(allFields.miles, 'mile', 'miles') %></strong> from <%= allFields.fromAddress %> to be here.</p>
+                <% } %>
             </section>
 
             <div class="redirect-note rise rise--late">
