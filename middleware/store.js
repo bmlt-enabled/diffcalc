@@ -21,6 +21,45 @@ function getClient() {
     return client;
 }
 
+// Databases created before the events table existed have a submissions table
+// with `type TEXT NOT NULL` and UNIQUE(hash, type, key): type 'dates' rows are
+// attendee records, type 'config' rows are event settings. CREATE TABLE IF NOT
+// EXISTS never changes an existing table, so on those databases every insert
+// failed with "NOT NULL constraint failed: submissions.type". Rebuild the
+// table in the current shape, move the old settings into events (without
+// overwriting newer ones), and keep the old table as submissions_legacy.
+async function migrateLegacySubmissions(db) {
+    var columns = await db.execute("PRAGMA table_info(submissions)");
+    var hasType = columns.rows.some(function(row) { return row.name === 'type'; });
+    if (!hasType) {
+        return;
+    }
+
+    console.log("Migrating legacy submissions table (dropping the type column)");
+    await db.batch([
+        `INSERT OR IGNORE INTO events (hash, title, message)
+         SELECT hash, json_extract(value, '$.title'), json_extract(value, '$.message')
+         FROM submissions
+         WHERE type = 'config' AND json_valid(value)`,
+        "ALTER TABLE submissions RENAME TO submissions_legacy",
+        // The index name moved with the renamed table; free it for the new one.
+        "DROP INDEX IF EXISTS idx_submissions_hash",
+        `CREATE TABLE submissions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            hash TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(hash, key)
+        )`,
+        `INSERT OR IGNORE INTO submissions (id, hash, key, value, created_at)
+         SELECT id, hash, key, value, created_at
+         FROM submissions_legacy
+         WHERE type = 'dates'
+         ORDER BY id`
+    ], "write");
+}
+
 // Initialize database schema
 async function initializeDatabase() {
     var db = getClient();
@@ -56,6 +95,8 @@ async function initializeDatabase() {
             }
         }
     }
+
+    await migrateLegacySubmissions(db);
 
     // Submissions table for date entries
     await db.execute(`
@@ -158,12 +199,21 @@ module.exports = {
         await ready;
         var db = getClient();
 
-        await db.execute({
-            sql: `INSERT OR REPLACE INTO submissions (hash, key, value) VALUES (?, ?, ?)`,
-            args: [hash, key, JSON.stringify(value)]
-        });
+        // Never reject: an unhandled rejection here used to crash the server.
+        // Callers get the error through the callback instead.
+        try {
+            await db.execute({
+                sql: `INSERT OR REPLACE INTO submissions (hash, key, value) VALUES (?, ?, ?)`,
+                args: [hash, key, JSON.stringify(value)]
+            });
+        } catch (err) {
+            console.error("Failed to save submission: " + (err && err.message));
+            if (callback != null) callback(err);
+            return err;
+        }
 
-        if (callback != null) callback();
+        if (callback != null) callback(null);
+        return null;
     },
 
     'getAll': async function(hash, callback) {
