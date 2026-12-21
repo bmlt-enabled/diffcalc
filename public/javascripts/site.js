@@ -1,6 +1,7 @@
 // Native `required` already blocks empty fields; this also rejects
 // whitespace-only names, which the server would otherwise trim to "",
-// and clean dates that don't exist (Feb 31) or are in the future.
+// clean dates that don't exist (Feb 31) or are in the future, and a city
+// without its state / province (a bare city geocodes to the wrong town).
 document.addEventListener('DOMContentLoaded', function() {
     var form = document.getElementById('cleantime-form');
     if (!form) {
@@ -11,6 +12,51 @@ document.addEventListener('DOMContentLoaded', function() {
         { id: 'FirstName', label: 'First name' },
         { id: 'LastName', label: 'Last initial' }
     ];
+
+    // Traveled from: City, State / Province, Country. In 'required' mode all
+    // three must be filled in; in 'optional' mode City and State / Province
+    // go together, and Country alone (pre-filled from the venue) is no answer.
+    var travel = document.getElementById('travel-from');
+    var locationMode = travel ? travel.getAttribute('data-location-mode') : 'off';
+    var city = document.getElementById('FromCity');
+    var state = document.getElementById('FromState');
+    var country = document.getElementById('FromCountry');
+    var placeInputs = [city, state, country].filter(Boolean);
+
+    placeInputs.forEach(function(input) {
+        input.addEventListener('input', function() {
+            placeInputs.forEach(function(other) { other.setCustomValidity(''); });
+        });
+    });
+
+    // The first location input that needs fixing, with its message, or null.
+    function locationError() {
+        if (!travel || !city || !state || !country) {
+            return null;
+        }
+        var parts = [
+            { input: city, label: 'City' },
+            { input: state, label: 'State / Province' },
+            { input: country, label: 'Country' }
+        ];
+        if (locationMode === 'required') {
+            for (var i = 0; i < parts.length; i++) {
+                if (parts[i].input.value.trim() === '') {
+                    return { input: parts[i].input, message: parts[i].label + ' is blank.' };
+                }
+            }
+            return null;
+        }
+        var hasCity = city.value.trim() !== '';
+        var hasState = state.value.trim() !== '';
+        if (hasCity && !hasState) {
+            return { input: state, message: 'Please add the state or province for ' + city.value.trim() + '.' };
+        }
+        if (hasState && !hasCity) {
+            return { input: city, message: 'Please add the city too.' };
+        }
+        return null;
+    }
 
     fields.forEach(function(field) {
         var input = document.getElementById(field.id);
@@ -57,6 +103,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 event.preventDefault();
                 return;
             }
+        }
+
+        var place = locationError();
+        if (place) {
+            place.input.setCustomValidity(place.message);
+            place.input.reportValidity();
+            event.preventDefault();
+            return;
         }
 
         var message = dateError();

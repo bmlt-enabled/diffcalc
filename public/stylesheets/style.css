@@ -448,6 +448,33 @@ textarea.input {
   }
 }
 
+/* Traveled from: City / State / Province / Country. Stacked on phones,
+   city on its own row then state and country side by side when there's room. */
+.place-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+}
+
+.place-part > label {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-ink-muted);
+  margin-bottom: var(--space-1);
+}
+
+@media (min-width: 30rem) {
+  .place-fields {
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      "city    city"
+      "state   country";
+  }
+  .place-fields .place-city    { grid-area: city; }
+  .place-fields .place-state   { grid-area: state; }
+  .place-fields .place-country { grid-area: country; }
+}
+
 /* ---------- Buttons ---------- */
 
 .button,

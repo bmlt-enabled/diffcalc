@@ -1,0 +1,239 @@
+// End-to-end: the attendee form's City / State / Province / Country fields
+// through the real routes and a throwaway SQLite database, with the Geo API
+// faked. node --test runs each file in its own process, so the environment
+// set here is this file's alone.
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var fs = require('fs');
+var os = require('os');
+var path = require('path');
+var http = require('http');
+var { duplexPair } = require('stream');
+
+var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'diffcalc-test-'));
+process.env.TURSO_DATABASE_URL = 'file:' + path.join(dir, 'test.db');
+process.env.GEO_API_URL = 'https://geo.example';
+process.env.GEO_API_KEY = 'sk-test-key';
+process.env.CONFIGURE_PASSWORD = 'pw';
+process.env.NODE_ENV = 'test';
+
+var app = require('../app');
+var store = require('../middleware/store');
+
+var server;
+var geoSearches = [];
+var realFetch = global.fetch;
+
+// Fake Geo API: answers with a result for whatever was searched.
+var places = {
+    'Elmwood Park, NJ, United States': {
+        formatted_address: 'Elmwood Park, NJ 07407, USA',
+        address_components: [{ long_name: 'United States', short_name: 'US', types: ['country', 'political'] }],
+        geometry: { location: { lat: 40.9040, lng: -74.1185 } }
+    },
+    'Garden State Plaza': {
+        formatted_address: '1 Garden State Plaza, Paramus, NJ 07652, USA',
+        address_components: [{ long_name: 'United States', short_name: 'US', types: ['country', 'political'] }],
+        geometry: { location: { lat: 40.9176, lng: -74.0754 } }
+    },
+    'Toronto Convention Centre': {
+        formatted_address: '255 Front St W, Toronto, ON M5V 2W6, Canada',
+        address_components: [{ long_name: 'Canada', short_name: 'CA', types: ['country', 'political'] }],
+        geometry: { location: { lat: 43.6435, lng: -79.3871 } }
+    }
+};
+
+test.before(async function() {
+    global.fetch = async function(url, options) {
+        if (String(url).indexOf(process.env.GEO_API_URL) !== 0) {
+            return realFetch(url, options);
+        }
+        var search = new URL(url).searchParams.get('search');
+        geoSearches.push(search);
+        var result = places[search];
+        return {
+            ok: true,
+            status: 200,
+            json: async function() {
+                return result ? { status: 'OK', results: [result] } : { status: 'ZERO_RESULTS', results: [] };
+            }
+        };
+    };
+    // Never listens: each request gets an in-memory connection (see connect),
+    // so the tests need no port and run where binding one isn't allowed.
+    server = http.createServer(app);
+});
+
+test.after(function() {
+    global.fetch = realFetch;
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function connect() {
+    var pair = duplexPair();
+    server.emit('connection', pair[0]);
+    return pair[1];
+}
+
+// A real HTTP request through the app's server. Never follows redirects.
+function request(method, urlPath, form, cookie) {
+    return new Promise(function(resolve, reject) {
+        var body = form ? new URLSearchParams(form).toString() : '';
+        var req = http.request({
+            createConnection: connect,
+            path: urlPath,
+            method: method,
+            headers: Object.assign(
+                { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
+                cookie ? { Cookie: cookie } : {}
+            )
+        }, function(res) {
+            var chunks = [];
+            res.on('data', function(c) { chunks.push(c); });
+            res.on('end', function() {
+                resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() });
+            });
+        });
+        req.on('error', reject);
+        req.end(body);
+    });
+}
+
+function saveConfig(hash, config) {
+    return new Promise(function(resolve) { store.saveConfig(hash, config, resolve); });
+}
+
+function getConfig(hash) {
+    return new Promise(function(resolve) { store.getConfig(hash, resolve); });
+}
+
+function getRecord(hash, key) {
+    return new Promise(function(resolve) { store.get(hash, key, resolve); });
+}
+
+function attendee(name, place) {
+    return Object.assign({ firstname: name, lastname: 'G', month: '1', day: '2', year: '2010' }, place);
+}
+
+function keyFor(name) {
+    return name.toLowerCase() + '_g_1-2-2010';
+}
+
+// A venue saved before the country column existed: country comes from the address.
+async function legacyVenueEvent(hash, mode) {
+    await saveConfig(hash, {
+        title: 'Event ' + hash,
+        message: '',
+        locationMode: mode,
+        venue: { label: 'Garden State Plaza', address: '1 Garden State Plaza, Paramus, NJ 07652, USA', lat: 40.9176, lon: -74.0754 }
+    });
+}
+
+test('an already-configured venue pre-fills Country without being re-saved', async function() {
+    await legacyVenueEvent('legacy', 'optional');
+    var config = await getConfig('legacy');
+    assert.equal(config.venueCountry, 'United States');
+
+    var page = await request('GET', '/legacy');
+    assert.equal(page.status, 200);
+    assert.match(page.body, /id="FromCountry"[^>]*value="United States"/);
+});
+
+test('geocoding a venue on the configure page stores its country', async function() {
+    var login = await request('POST', '/toronto/configure/login', { password: 'pw' });
+    var cookie = login.headers['set-cookie'].map(function(c) { return c.split(';')[0]; }).join('; ');
+
+    var saved = await request('POST', '/toronto/configure/save', {
+        title: 'Toronto event', message: '', venue: 'Toronto Convention Centre', emailMode: 'off', locationMode: 'optional'
+    }, cookie);
+    assert.equal(saved.status, 302);
+
+    var config = await getConfig('toronto');
+    assert.equal(config.venueAddress, '255 Front St W, Toronto, ON M5V 2W6, Canada');
+    assert.equal(config.venueCountry, 'Canada');
+    assert.match((await request('GET', '/toronto')).body, /id="FromCountry"[^>]*value="Canada"/);
+});
+
+test('City, State / Province and Country are combined, geocoded and stored as "from"', async function() {
+    await legacyVenueEvent('combined', 'optional');
+    geoSearches = [];
+
+    var res = await request('POST', '/combined/submit', attendee('Ann', {
+        fromCity: 'Elmwood Park', fromState: 'NJ', fromCountry: 'United States'
+    }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(geoSearches, ['Elmwood Park, NJ, United States']);
+
+    var record = await getRecord('combined', keyFor('Ann'));
+    assert.equal(record.from, 'Elmwood Park, NJ, United States');
+    assert.equal(record.fromAddress, 'Elmwood Park, NJ 07407, USA');
+    assert.equal(typeof record.miles, 'number');
+    assert.equal(record.fromCity, undefined);
+    assert.equal(record.fromState, undefined);
+    assert.equal(record.fromCountry, undefined);
+});
+
+test('optional: leaving City and State blank with the default Country skips geocoding', async function() {
+    await legacyVenueEvent('skip', 'optional');
+    geoSearches = [];
+
+    var res = await request('POST', '/skip/submit', attendee('Bob', {
+        fromCity: '', fromState: '', fromCountry: 'United States'
+    }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(geoSearches, []);
+
+    var record = await getRecord('skip', keyFor('Bob'));
+    assert.ok(record, 'clean time saved');
+    assert.equal(record.from, undefined);
+    assert.equal(record.miles, undefined);
+    assert.equal(record.fromCountry, undefined);
+});
+
+test('optional: a bare city is sent back for its state / province', async function() {
+    await legacyVenueEvent('bare', 'optional');
+    geoSearches = [];
+
+    var res = await request('POST', '/bare/submit', attendee('Cat', {
+        fromCity: 'Elmwood Park', fromState: '', fromCountry: 'United States'
+    }));
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.location, '/bare?error=location-incomplete');
+    assert.deepEqual(geoSearches, []);
+    assert.equal(await getRecord('bare', keyFor('Cat')), null);
+});
+
+test('required: City, State / Province and Country must all be given', async function() {
+    await legacyVenueEvent('req', 'required');
+
+    var missingCountry = await request('POST', '/req/submit', attendee('Dee', {
+        fromCity: 'Elmwood Park', fromState: 'NJ', fromCountry: ''
+    }));
+    assert.equal(missingCountry.status, 302);
+    assert.equal(missingCountry.headers.location, '/req?error=location-required');
+
+    var nothing = await request('POST', '/req/submit', attendee('Dee', { fromCountry: 'United States' }));
+    assert.equal(nothing.headers.location, '/req?error=location-required');
+    assert.equal(await getRecord('req', keyFor('Dee')), null);
+
+    var ok = await request('POST', '/req/submit', attendee('Dee', {
+        fromCity: 'Elmwood Park', fromState: 'NJ', fromCountry: 'United States'
+    }));
+    assert.equal(ok.status, 200);
+    assert.equal((await getRecord('req', keyFor('Dee'))).from, 'Elmwood Park, NJ, United States');
+});
+
+test('a posted "from" is ignored: only the split fields count', async function() {
+    await legacyVenueEvent('posted', 'optional');
+    var res = await request('POST', '/posted/submit', attendee('Eve', { from: 'Chicago', fromCountry: 'United States' }));
+    assert.equal(res.status, 200);
+    assert.equal((await getRecord('posted', keyFor('Eve'))).from, undefined);
+});
+
+test('the edit page still shows a record\'s combined "from"', async function() {
+    var login = await request('POST', '/combined/configure/login', { password: 'pw' });
+    var cookie = login.headers['set-cookie'].map(function(c) { return c.split(';')[0]; }).join('; ');
+    var page = await request('GET', '/combined/record/edit/' + encodeURIComponent(keyFor('Ann')), null, cookie);
+    assert.equal(page.status, 200);
+    assert.match(page.body, /name="from"[^>]*value="Elmwood Park, NJ, United States"/);
+});

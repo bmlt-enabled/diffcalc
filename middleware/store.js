@@ -1,4 +1,5 @@
 var { createClient } = require("@libsql/client");
+var travelFrom = require("./location");
 
 // Create Turso client - connection is managed internally
 var client = null;
@@ -85,6 +86,7 @@ async function initializeDatabase() {
         'venue_address TEXT',
         'venue_lat REAL',
         'venue_lon REAL',
+        'venue_country TEXT',
         // Attendee form fields: 'off' | 'optional' | 'required' (NULL = optional)
         'email_mode TEXT',
         'location_mode TEXT'
@@ -139,6 +141,8 @@ function rowToConfig(row) {
         venueAddress: row.venue_address || '',
         venueLat: row.venue_lat == null ? null : Number(row.venue_lat),
         venueLon: row.venue_lon == null ? null : Number(row.venue_lon),
+        // Venues saved before the country was stored: read it off the address.
+        venueCountry: row.venue_country || travelFrom.countryFromAddress(row.venue_address),
         emailMode: fieldMode(row.email_mode),
         locationMode: fieldMode(row.location_mode)
     };
@@ -149,7 +153,7 @@ module.exports = {
 
     // Event configuration methods
     // config: { title, message, emailMode?, locationMode?, venue? }. venue is
-    // { label, address, lat, lon }. Leave an optional key undefined to keep
+    // { label, address, country, lat, lon }. Leave an optional key undefined to keep
     // what is stored.
     'saveConfig': async function(hash, config, callback) {
         await ready;
@@ -170,6 +174,7 @@ module.exports = {
             var venue = config.venue || {};
             fields.venue_label = venue.label || null;
             fields.venue_address = venue.address || null;
+            fields.venue_country = venue.country || null;
             fields.venue_lat = venue.lat == null ? null : venue.lat;
             fields.venue_lon = venue.lon == null ? null : venue.lon;
         }
@@ -193,7 +198,7 @@ module.exports = {
 
         var result = await db.execute({
             sql: `SELECT title, message, venue_label, venue_address, venue_lat, venue_lon,
-                         email_mode, location_mode
+                         venue_country, email_mode, location_mode
                   FROM events WHERE hash = ?`,
             args: [hash]
         });

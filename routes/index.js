@@ -3,6 +3,7 @@ var store = require('../middleware/store');
 var calculator = require('../middleware/calculator');
 var qrcode = require('../middleware/qrcode');
 var geo = require('../middleware/geo');
+var travelFrom = require('../middleware/location');
 var router = express.Router();
 
 // ---------- Distance traveled (BMLT Geo API) ----------
@@ -116,6 +117,7 @@ router.get('/:hash', function(req, res, next) {
         travelEnabled: locationShown(configuration),
         emailMode: emailMode(configuration),
         locationMode: locationMode(configuration),
+        venueCountry: configuration.venueCountry || '',
         error: req.query.error || null
       });
     } else {
@@ -132,13 +134,18 @@ router.post("/:hash/submit", function(req, res, next) {
   var firstname = req.body["firstname"].trim();
   var lastname = req.body["lastname"].trim();
   var allFields = req.body;
-  var from = cleanPlace(req.body["from"]);
 
   // Update allFields with trimmed values
   allFields.firstname = firstname;
   allFields.lastname = lastname;
   // Travel fields are derived server-side; never trust posted values.
   clearTravel(allFields);
+  // City, State / Province and Country are stored only as the combined "from".
+  var postedPlace = {};
+  travelFrom.POSTED_FIELDS.forEach(function(field) {
+    postedPlace[field] = allFields[field];
+    delete allFields[field];
+  });
 
   var hash = req.params.hash;
 
@@ -164,8 +171,13 @@ router.post("/:hash/submit", function(req, res, next) {
     if (askEmail === 'required' && !email) {
       return res.redirect('/' + hash + '?error=email-required');
     }
-    if (askLocation && locationMode(configuration) === 'required' && !from) {
-      return res.redirect('/' + hash + '?error=location-required');
+    var from = '';
+    if (askLocation) {
+      var place = travelFrom.readLocation(postedPlace, locationMode(configuration));
+      if (place.error) {
+        return res.redirect('/' + hash + '?error=' + place.error);
+      }
+      from = cleanPlace(place.from);
     }
 
     // Check for duplicate before saving
@@ -314,7 +326,7 @@ router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
     if (venueText === oldLabel && (venueText === '' || venueReady(existing))) {
       venue = undefined;
     } else if (venueText === '') {
-      venue = { label: null, address: null, lat: null, lon: null };
+      venue = { label: null, address: null, country: null, lat: null, lon: null };
     } else {
       var place = await geo.geocode(venueText, eventUrl(req, hash));
       if (!place) {
@@ -329,7 +341,7 @@ router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
         if (modes.locationMode) typed.locationMode = modes.locationMode;
         return renderConfigure(req, res, typed, 'not-found');
       }
-      venue = { label: venueText, address: place.address, lat: place.lat, lon: place.lon };
+      venue = { label: venueText, address: place.address, country: place.country, lat: place.lat, lon: place.lon };
     }
 
     var settings = Object.assign({ title: title, message: message, venue: venue }, modes);

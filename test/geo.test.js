@@ -50,7 +50,7 @@ test('geocode sends the documented request and parses the first result', withEnv
     };
 
     var place = await geo.geocode('  Asheville, NC  ', 'https://diffcalc.example/abc');
-    assert.deepEqual(place, { address: 'Asheville, NC, USA', lat: 35.5951, lon: -82.5515 });
+    assert.deepEqual(place, { address: 'Asheville, NC, USA', country: 'United States', lat: 35.5951, lon: -82.5515 });
 
     assert.equal(seen.url.origin + seen.url.pathname, 'https://geo.example/api/geocode');
     assert.equal(seen.url.searchParams.get('application'), 'diffcalc');
@@ -60,6 +60,25 @@ test('geocode sends the documented request and parses the first result', withEnv
     assert.equal(seen.options.headers.Authorization, 'Bearer sk-test-key');
     assert.ok(!seen.url.toString().includes('sk-test-key'), 'key must not be in the URL');
     assert.ok(seen.options.signal, 'request has a timeout signal');
+}));
+
+test('country comes from the country address component when there is one', withEnv('https://geo.example', 'k', async function() {
+    global.fetch = async function() {
+        return jsonResponse(200, {
+            status: 'OK',
+            results: [{
+                formatted_address: 'Toronto, ON, Canada',
+                address_components: [
+                    { long_name: 'Toronto', short_name: 'Toronto', types: ['locality', 'political'] },
+                    { long_name: 'Ontario', short_name: 'ON', types: ['administrative_area_level_1', 'political'] },
+                    { long_name: 'Canada', short_name: 'CA', types: ['country', 'political'] }
+                ],
+                geometry: { location: { lat: 43.65, lng: -79.38 } }
+            }]
+        });
+    };
+    var place = await geo.geocode('Toronto');
+    assert.equal(place.country, 'Canada');
 }));
 
 test('blank search makes no request', withEnv('https://geo.example', 'k', async function() {
