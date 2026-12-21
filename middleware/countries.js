@@ -144,6 +144,7 @@ module.exports = {
     COUNTRIES: COUNTRIES,
     ALIASES: ALIASES,
     NEIGHBOURS: NEIGHBOURS,
+    fold: fold,
     find: find,
     isListed: isListed,
     choices: choices

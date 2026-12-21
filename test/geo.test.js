@@ -50,7 +50,7 @@ test('geocode sends the documented request and parses the first result', withEnv
     };
 
     var place = await geo.geocode('  Asheville, NC  ', 'https://diffcalc.example/abc');
-    assert.deepEqual(place, { address: 'Asheville, NC, USA', country: 'United States', lat: 35.5951, lon: -82.5515 });
+    assert.deepEqual(place, { address: 'Asheville, NC, USA', country: 'United States', state: 'NC', lat: 35.5951, lon: -82.5515 });
 
     assert.equal(seen.url.origin + seen.url.pathname, 'https://geo.example/api/geocode');
     assert.equal(seen.url.searchParams.get('application'), 'diffcalc');
@@ -62,7 +62,7 @@ test('geocode sends the documented request and parses the first result', withEnv
     assert.ok(seen.options.signal, 'request has a timeout signal');
 }));
 
-test('country comes from the country address component when there is one', withEnv('https://geo.example', 'k', async function() {
+test('country and state come from their address components when there are any', withEnv('https://geo.example', 'k', async function() {
     global.fetch = async function() {
         return jsonResponse(200, {
             status: 'OK',
@@ -79,6 +79,7 @@ test('country comes from the country address component when there is one', withE
     };
     var place = await geo.geocode('Toronto');
     assert.equal(place.country, 'Canada');
+    assert.equal(place.state, 'ON');
 }));
 
 test('blank search makes no request', withEnv('https://geo.example', 'k', async function() {

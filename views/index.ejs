@@ -62,16 +62,26 @@
                 <% } %>
 
                 <% if (travelEnabled) { var locationRequired = locationMode === 'required' ? ' required' : ''; %>
-                <fieldset class="field" id="travel-from" data-location-mode="<%= locationMode %>">
+                <fieldset class="field" id="travel-from" data-location-mode="<%= locationMode %>" data-states="<%= JSON.stringify(stateChoices.lists) %>">
                     <legend>Where did you travel from?<% if (locationMode === 'optional') { %> <span class="field__hint">(optional)</span><% } %></legend>
                     <div class="place-fields">
                         <div class="place-part place-city">
                             <label for="FromCity">City</label>
                             <input class="input" type="text" name="fromCity" id="FromCity" maxlength="100" autocomplete="address-level2" autocapitalize="words"<%- locationRequired %>/>
                         </div>
-                        <div class="place-part place-state">
+                        <div class="place-part place-state<%= stateChoices.options ? ' select' : '' %>">
                             <label for="FromState">State / Province</label>
+                            <% if (stateChoices.options) { %>
+                            <%# site.js adds `required`: without JavaScript a visitor from another country leaves this blank. %>
+                            <select name="fromState" id="FromState" autocomplete="address-level1">
+                                <option value="">Choose a state / province</option>
+                                <% stateChoices.options.forEach(function(state) { %>
+                                <option value="<%= state.code %>"<%= state.code === stateChoices.selected ? ' selected' : '' %>><%= state.name %></option>
+                                <% }); %>
+                            </select>
+                            <% } else { %>
                             <input class="input" type="text" name="fromState" id="FromState" maxlength="100" autocomplete="address-level1" autocapitalize="words"<%- locationRequired %>/>
+                            <% } %>
                         </div>
                         <div class="place-part place-country select">
                             <label for="FromCountry">Country</label>
@@ -91,6 +101,14 @@
                                 </optgroup>
                             </select>
                         </div>
+                        <% if (stateChoices.options) { %>
+                        <noscript>
+                            <div class="place-part">
+                                <label for="FromStateOther">If you chose another country, type your state or province</label>
+                                <input class="input" type="text" name="fromStateOther" id="FromStateOther" maxlength="100" autocapitalize="words"/>
+                            </div>
+                        </noscript>
+                        <% } %>
                     </div>
                 </fieldset>
                 <% } %>

@@ -4,6 +4,7 @@
 // the organisers' edit page keep working with one text field.
 
 var countries = require('./countries');
+var states = require('./states');
 
 var MAX_PART_LENGTH = 100;
 
@@ -39,30 +40,73 @@ function countryFromResult(result) {
     return countryFromAddress(result.formatted_address);
 }
 
+// State / province code from a formatted address: the part before the country,
+// without its postal code ("NJ 07652", "ON M5V 2W6"). Used for venues saved
+// before the state was stored. '' if it isn't on the country's list.
+function stateFromAddress(address) {
+    var country = countryFromAddress(address);
+    if (!states.hasList(country)) return '';
+    var parts = address.split(',').map(function(part) { return part.trim(); }).filter(Boolean);
+    var region = parts[parts.length - 2] || '';
+    return states.find(country, region.replace(/\s+\S*\d.*$/, ''));
+}
+
+// State / province code from one Google geocoding result: the
+// "administrative_area_level_1" address component, else the formatted address.
+// '' if it isn't on the country's list.
+function stateFromResult(result) {
+    if (!result) return '';
+    var country = countryFromResult(result);
+    var components = Array.isArray(result.address_components) ? result.address_components : [];
+    for (var i = 0; i < components.length; i++) {
+        var component = components[i];
+        if (component && Array.isArray(component.types) && component.types.indexOf('administrative_area_level_1') !== -1) {
+            var code = states.find(country, component.short_name) || states.find(country, component.long_name);
+            if (code) return code;
+        }
+    }
+    return stateFromAddress(result.formatted_address);
+}
+
 function combine(city, state, country) {
     return [city, state, country].filter(Boolean).join(', ');
+}
+
+// The posted state / province. A country with a list accepts only what is on
+// it (by code or full name) and gives the code; other countries keep free text.
+//
+// fromStateOther exists only on the page without JavaScript, where the
+// dropdown can't follow the chosen country. There the dropdown may still hold
+// the venue's state, so it says nothing about a country without a list.
+function readState(body, country) {
+    var state = clean(body.fromState);
+    var other = clean(body.fromStateOther);
+    if (states.hasList(country)) return states.find(country, other || state);
+    if (country && typeof body.fromStateOther === 'string') return other;
+    return other || state;
 }
 
 // Read the posted location fields for a form whose location mode is
 // 'optional' or 'required'. Resolves to { from, error }:
 //   from  - "City, State, Country" to geocode, or '' when location was omitted
 //   error - null, 'location-required' or 'location-incomplete'
-// Country is pre-selected from the venue, so it alone never counts as an answer.
+// State / Province and Country are pre-selected from the venue, so without a
+// city they never count as an answer.
 // A country that isn't one of the dropdown's options is treated as blank.
 function readLocation(body, mode) {
     body = body || {};
     var city = clean(body.fromCity);
-    var state = clean(body.fromState);
     var country = clean(body.fromCountry);
     if (!countries.isListed(country)) country = '';
+    var state = readState(body, country);
 
     if (mode === 'required') {
         if (!city || !state || !country) {
             return { from: '', error: 'location-required' };
         }
-    } else if (!city && !state) {
+    } else if (!city) {
         return { from: '', error: null };
-    } else if (!city || !state) {
+    } else if (!state) {
         // A bare city geocodes to whichever town of that name comes first.
         return { from: '', error: 'location-incomplete' };
     }
@@ -71,10 +115,12 @@ function readLocation(body, mode) {
 }
 
 module.exports = {
-    POSTED_FIELDS: ['fromCity', 'fromState', 'fromCountry'],
+    POSTED_FIELDS: ['fromCity', 'fromState', 'fromStateOther', 'fromCountry'],
     MAX_PART_LENGTH: MAX_PART_LENGTH,
     countryFromAddress: countryFromAddress,
     countryFromResult: countryFromResult,
+    stateFromAddress: stateFromAddress,
+    stateFromResult: stateFromResult,
     combine: combine,
     readLocation: readLocation
 };

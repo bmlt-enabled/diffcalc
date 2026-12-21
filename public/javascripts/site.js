@@ -14,20 +14,67 @@ document.addEventListener('DOMContentLoaded', function() {
     ];
 
     // Traveled from: City, State / Province, Country. In 'required' mode all
-    // three must be filled in; in 'optional' mode City and State / Province
-    // go together, and Country alone (pre-selected from the venue) is no answer.
+    // three must be filled in; in 'optional' mode a city needs its State /
+    // Province, and those two alone (pre-selected from the venue) are no answer.
     var travel = document.getElementById('travel-from');
     var locationMode = travel ? travel.getAttribute('data-location-mode') : 'off';
     var city = document.getElementById('FromCity');
     var state = document.getElementById('FromState');
     var country = document.getElementById('FromCountry');
-    var placeInputs = [city, state, country].filter(Boolean);
 
-    placeInputs.forEach(function(input) {
-        input.addEventListener('input', function() {
-            placeInputs.forEach(function(other) { other.setCustomValidity(''); });
+    if (travel && city && state && country) {
+        travel.addEventListener('input', function() {
+            [city, state, country].forEach(function(input) { input.setCustomValidity(''); });
         });
-    });
+
+        // State / Province is a dropdown for countries with a known list and
+        // free text for the rest, so it is rebuilt when the country changes.
+        var stateLists = JSON.parse(travel.getAttribute('data-states'));
+        var shownList = state.tagName === 'SELECT' ? listFor(country.querySelector('option[selected]')) : null;
+
+        state.required = locationMode === 'required';
+        country.addEventListener('change', syncState);
+        // Reload and Back can restore another country than the page came with.
+        window.addEventListener('pageshow', syncState);
+        syncState();
+    }
+
+    function listFor(source) {
+        var name = source ? source.value : '';
+        return Object.prototype.hasOwnProperty.call(stateLists, name) ? stateLists[name] : null;
+    }
+
+    function syncState() {
+        var list = listFor(country);
+        if (list === shownList) {
+            return;
+        }
+
+        // Typed or autofilled before the country: "NJ" and "New Jersey" both
+        // carry over to the dropdown. A state of another country is cleared.
+        var typed = shownList ? '' : state.value.trim().toLowerCase();
+        var next = document.createElement(list ? 'select' : 'input');
+        next.id = state.id;
+        next.name = state.name;
+        next.required = state.required;
+        next.setAttribute('autocomplete', 'address-level1');
+        if (list) {
+            next.add(new Option('Choose a state / province', ''));
+            list.forEach(function(item) {
+                var match = typed !== '' && (typed === item.code.toLowerCase() || typed === item.name.toLowerCase());
+                next.add(new Option(item.name, item.code, match, match));
+            });
+        } else {
+            next.type = 'text';
+            next.className = 'input';
+            next.maxLength = 100;
+            next.setAttribute('autocapitalize', 'words');
+        }
+        state.parentNode.classList.toggle('select', !!list);
+        state.replaceWith(next);
+        state = next;
+        shownList = list;
+    }
 
     // The first location input that needs fixing, with its message, or null.
     function locationError() {
@@ -51,9 +98,6 @@ document.addEventListener('DOMContentLoaded', function() {
         var hasState = state.value.trim() !== '';
         if (hasCity && !hasState) {
             return { input: state, message: 'Please add the state or province for ' + city.value.trim() + '.' };
-        }
-        if (hasState && !hasCity) {
-            return { input: city, message: 'Please add the city too.' };
         }
         return null;
     }

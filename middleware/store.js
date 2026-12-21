@@ -1,6 +1,7 @@
 var { createClient } = require("@libsql/client");
 var travelFrom = require("./location");
 var countries = require("./countries");
+var states = require("./states");
 
 // Create Turso client - connection is managed internally
 var client = null;
@@ -88,6 +89,7 @@ async function initializeDatabase() {
         'venue_lat REAL',
         'venue_lon REAL',
         'venue_country TEXT',
+        'venue_state TEXT',
         // Attendee form fields: 'off' | 'optional' | 'required' (NULL = optional)
         'email_mode TEXT',
         'location_mode TEXT'
@@ -135,6 +137,11 @@ function fieldMode(value) {
 }
 
 function rowToConfig(row) {
+    // Venues saved before the country or state was stored (or with a name that
+    // isn't on the list): read it off the address.
+    var venueCountry = countries.find(row.venue_country) || travelFrom.countryFromAddress(row.venue_address);
+    var venueState = states.find(venueCountry, row.venue_state) ||
+        states.find(venueCountry, travelFrom.stateFromAddress(row.venue_address));
     return {
         title: row.title,
         message: row.message,
@@ -142,9 +149,8 @@ function rowToConfig(row) {
         venueAddress: row.venue_address || '',
         venueLat: row.venue_lat == null ? null : Number(row.venue_lat),
         venueLon: row.venue_lon == null ? null : Number(row.venue_lon),
-        // Venues saved before the country was stored (or with a name that isn't
-        // on the list): read it off the address.
-        venueCountry: countries.find(row.venue_country) || travelFrom.countryFromAddress(row.venue_address),
+        venueCountry: venueCountry,
+        venueState: venueState,
         emailMode: fieldMode(row.email_mode),
         locationMode: fieldMode(row.location_mode)
     };
@@ -155,8 +161,8 @@ module.exports = {
 
     // Event configuration methods
     // config: { title, message, emailMode?, locationMode?, venue? }. venue is
-    // { label, address, country, lat, lon }. Leave an optional key undefined to keep
-    // what is stored.
+    // { label, address, country, state, lat, lon }. Leave an optional key undefined
+    // to keep what is stored.
     'saveConfig': async function(hash, config, callback) {
         await ready;
         var db = getClient();
@@ -177,6 +183,7 @@ module.exports = {
             fields.venue_label = venue.label || null;
             fields.venue_address = venue.address || null;
             fields.venue_country = venue.country || null;
+            fields.venue_state = venue.state || null;
             fields.venue_lat = venue.lat == null ? null : venue.lat;
             fields.venue_lon = venue.lon == null ? null : venue.lon;
         }
@@ -200,7 +207,7 @@ module.exports = {
 
         var result = await db.execute({
             sql: `SELECT title, message, venue_label, venue_address, venue_lat, venue_lon,
-                         venue_country, email_mode, location_mode
+                         venue_country, venue_state, email_mode, location_mode
                   FROM events WHERE hash = ?`,
             args: [hash]
         });

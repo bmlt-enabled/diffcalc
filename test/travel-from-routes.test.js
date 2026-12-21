@@ -23,6 +23,12 @@ function selectedCountry(html) {
     return (select.match(/<option value="([^"]*)" selected>/) || [])[1];
 }
 
+// The selected <option> of the State / Province dropdown.
+function selectedState(html) {
+    var select = html.match(/<select[^>]*id="FromState"[^]*?<\/select>/)[0];
+    return (select.match(/<option value="([^"]*)" selected>/) || [])[1];
+}
+
 var app = require('../app');
 var store = require('../middleware/store');
 
@@ -44,7 +50,10 @@ var places = {
     },
     'Toronto Convention Centre': {
         formatted_address: '255 Front St W, Toronto, ON M5V 2W6, Canada',
-        address_components: [{ long_name: 'Canada', short_name: 'CA', types: ['country', 'political'] }],
+        address_components: [
+            { long_name: 'Ontario', short_name: 'ON', types: ['administrative_area_level_1', 'political'] },
+            { long_name: 'Canada', short_name: 'CA', types: ['country', 'political'] }
+        ],
         geometry: { location: { lat: 43.6435, lng: -79.3871 } }
     }
 };
@@ -135,17 +144,19 @@ async function legacyVenueEvent(hash, mode) {
     });
 }
 
-test('an already-configured venue pre-selects Country without being re-saved', async function() {
+test('an already-configured venue pre-selects State and Country without being re-saved', async function() {
     await legacyVenueEvent('legacy', 'optional');
     var config = await getConfig('legacy');
     assert.equal(config.venueCountry, 'United States');
+    assert.equal(config.venueState, 'NJ');
 
     var page = await request('GET', '/legacy');
     assert.equal(page.status, 200);
     assert.equal(selectedCountry(page.body), 'United States');
+    assert.equal(selectedState(page.body), 'NJ');
 });
 
-test('geocoding a venue on the configure page stores its country', async function() {
+test('geocoding a venue on the configure page stores its country and state', async function() {
     var login = await request('POST', '/toronto/configure/login', { password: 'pw' });
     var cookie = login.headers['set-cookie'].map(function(c) { return c.split(';')[0]; }).join('; ');
 
@@ -157,7 +168,16 @@ test('geocoding a venue on the configure page stores its country', async functio
     var config = await getConfig('toronto');
     assert.equal(config.venueAddress, '255 Front St W, Toronto, ON M5V 2W6, Canada');
     assert.equal(config.venueCountry, 'Canada');
-    assert.equal(selectedCountry((await request('GET', '/toronto')).body), 'Canada');
+    assert.equal(config.venueState, 'ON');
+    var page = await request('GET', '/toronto');
+    assert.equal(selectedCountry(page.body), 'Canada');
+    assert.equal(selectedState(page.body), 'ON');
+
+    // The column itself, not the fallback from the address.
+    var db = require('@libsql/client').createClient({ url: process.env.TURSO_DATABASE_URL });
+    var row = (await db.execute("SELECT venue_state FROM events WHERE hash = 'toronto'")).rows[0];
+    db.close();
+    assert.equal(row.venue_state, 'ON');
 });
 
 test('a stored venue country that is not on the list falls back without crashing', async function() {
@@ -169,6 +189,44 @@ test('a stored venue country that is not on the list falls back without crashing
     assert.equal(page.status, 200);
     assert.equal(selectedCountry(page.body), undefined);
     assert.ok(!/Atlantis/.test(page.body));
+});
+
+test('venues abroad or with an unknown state render without a pre-selected state', async function() {
+    await saveConfig('paris', {
+        title: 'Paris', message: '', locationMode: 'optional',
+        venue: { label: 'V', address: '1 Rue X, 75001 Paris, France', country: 'France', lat: 48.8, lon: 2.3 }
+    });
+    var page = await request('GET', '/paris');
+    assert.equal(page.status, 200);
+    assert.match(page.body, /<input[^>]*id="FromState"/);
+
+    await saveConfig('oddstate', {
+        title: 'Odd state', message: '', locationMode: 'optional',
+        venue: { label: 'V', address: 'Somewhere, USA', country: 'United States', state: 'ZZ', lat: 40, lon: -74 }
+    });
+    page = await request('GET', '/oddstate');
+    assert.equal(page.status, 200);
+    assert.equal(selectedState(page.body), undefined);
+});
+
+test('a posted state not on the country\'s list is neither geocoded nor stored; free text works elsewhere', async function() {
+    await legacyVenueEvent('states', 'optional');
+    geoSearches = [];
+    var res = await request('POST', '/states/submit', attendee('Gus', {
+        fromCity: 'Toronto', fromState: 'NJ', fromCountry: 'Canada'
+    }));
+    assert.equal(res.headers.location, '/states?error=location-incomplete');
+    assert.deepEqual(geoSearches, []);
+    assert.equal(await getRecord('states', keyFor('Gus')), null);
+
+    res = await request('POST', '/states/submit', attendee('Gus', {
+        fromCity: 'Munich', fromState: 'NJ', fromStateOther: 'Bavaria', fromCountry: 'Germany'
+    }));
+    assert.equal(res.status, 200);
+    assert.deepEqual(geoSearches, ['Munich, Bavaria, Germany']);
+    var record = await getRecord('states', keyFor('Gus'));
+    assert.equal(record.from, 'Munich, Bavaria, Germany');
+    assert.equal(record.fromStateOther, undefined);
 });
 
 test('a posted country that is not on the list is neither geocoded nor stored', async function() {
@@ -212,12 +270,12 @@ test('City, State / Province and Country are combined, geocoded and stored as "f
     assert.equal(record.fromCountry, undefined);
 });
 
-test('optional: leaving City and State blank with the default Country skips geocoding', async function() {
+test('optional: leaving City blank with the pre-selected State and Country skips geocoding', async function() {
     await legacyVenueEvent('skip', 'optional');
     geoSearches = [];
 
     var res = await request('POST', '/skip/submit', attendee('Bob', {
-        fromCity: '', fromState: '', fromCountry: 'United States'
+        fromCity: '', fromState: 'NJ', fromCountry: 'United States'
     }));
     assert.equal(res.status, 200);
     assert.deepEqual(geoSearches, []);

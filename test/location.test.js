@@ -4,6 +4,7 @@ var path = require('path');
 var ejs = require('ejs');
 var location = require('../middleware/location');
 var countries = require('../middleware/countries');
+var states = require('../middleware/states');
 
 // ---------- Venue country ----------
 
@@ -61,6 +62,61 @@ test('other spellings of a country map onto the list', function() {
     assert.equal(countries.find(null), '');
 });
 
+// ---------- Venue state / province ----------
+
+test('state from a formatted address, with or without a postal code', function() {
+    assert.equal(location.stateFromAddress('Paramus, NJ 07652, USA'), 'NJ');
+    assert.equal(location.stateFromAddress('1 Main St, Paramus, NJ 07652-1234, USA'), 'NJ');
+    assert.equal(location.stateFromAddress('Asheville, NC, USA'), 'NC');
+    assert.equal(location.stateFromAddress('255 Front St W, Toronto, ON M5V 2W6, Canada'), 'ON');
+    assert.equal(location.stateFromAddress('New York, USA'), 'NY');
+});
+
+test('state from a formatted address is blank when missing, unknown or in another country', function() {
+    ['', null, undefined, 'USA', 'Paramus, USA', 'Paramus, ZZ 07652, USA', 'Toronto, NJ, Canada',
+        'Paris, France', 'Perth WA 6000, Australia', '1 Main St, Atlantis'].forEach(function(address) {
+        assert.equal(location.stateFromAddress(address), '', String(address));
+    });
+});
+
+test('state from a geocoding result prefers the administrative_area_level_1 component', function() {
+    function result(state, country, address) {
+        return {
+            formatted_address: address,
+            address_components: [
+                Object.assign({ types: ['administrative_area_level_1', 'political'] }, state),
+                Object.assign({ types: ['country', 'political'] }, country)
+            ]
+        };
+    }
+    var us = { long_name: 'United States', short_name: 'US' };
+    var canada = { long_name: 'Canada', short_name: 'CA' };
+    assert.equal(location.stateFromResult(result({ long_name: 'New Jersey', short_name: 'NJ' }, us, 'Somewhere, USA')), 'NJ');
+    assert.equal(location.stateFromResult(result({ long_name: 'Québec', short_name: 'Québec' }, canada, 'Canada')), 'QC');
+    assert.equal(location.stateFromResult(result({ long_name: 'Nowhere', short_name: 'ZZ' }, us, 'X, USA')), '');
+    assert.equal(location.stateFromResult(result({ long_name: 'Western Australia', short_name: 'WA' },
+        { long_name: 'Australia', short_name: 'AU' }, 'Perth WA 6000, Australia')), '');
+    assert.equal(location.stateFromResult({ formatted_address: 'Asheville, NC, USA' }), 'NC');
+    assert.equal(location.stateFromResult(null), '');
+});
+
+test('the state lists are complete, alphabetical and match their own lookups', function() {
+    assert.equal(states.LISTS['United States'].length, 51);
+    assert.equal(states.LISTS['Canada'].length, 13);
+    Object.keys(states.LISTS).forEach(function(country) {
+        assert.ok(countries.isListed(country));
+        var names = states.LISTS[country].map(function(s) { return s.name; });
+        assert.deepEqual(names, names.slice().sort());
+        states.LISTS[country].forEach(function(s) {
+            assert.equal(states.find(country, s.code), s.code);
+            assert.equal(states.find(country, s.name), s.code);
+        });
+    });
+    assert.equal(states.find('United States', 'n.j.'), 'NJ');
+    assert.equal(states.find('France', 'NJ'), '');
+    assert.equal(states.find('constructor', 'name'), '');
+});
+
 // ---------- Reading the posted City / State / Country ----------
 
 test('all three fields combine into one "from" string', function() {
@@ -80,9 +136,33 @@ test('optional: a bare city needs its state / province', function() {
     assert.deepEqual(location.readLocation(body, 'optional'), { from: '', error: 'location-incomplete' });
 });
 
-test('optional: a state / province needs its city', function() {
+test('optional: a pre-selected state and country without a city mean location was left out', function() {
     var body = { fromCity: ' ', fromState: 'NJ', fromCountry: 'United States' };
-    assert.deepEqual(location.readLocation(body, 'optional'), { from: '', error: 'location-incomplete' });
+    assert.deepEqual(location.readLocation(body, 'optional'), { from: '', error: null });
+});
+
+test('a listed country takes only its own states, by code or name; others keep free text', function() {
+    function read(state, country) {
+        return location.readLocation({ fromCity: 'X', fromState: state, fromCountry: country }, 'optional');
+    }
+    assert.equal(read('New Jersey', 'United States').from, 'X, NJ, United States');
+    assert.equal(read('on', 'Canada').from, 'X, ON, Canada');
+    assert.equal(read('NJ', 'Canada').error, 'location-incomplete');
+    assert.equal(read('Narnia', 'United States').error, 'location-incomplete');
+    assert.equal(read('Bavaria', 'Germany').from, 'X, Bavaria, Germany');
+});
+
+test('without JavaScript the typed state counts for another country, not the venue\'s', function() {
+    function read(other, country, mode) {
+        return location.readLocation(
+            { fromCity: 'X', fromState: 'NJ', fromStateOther: other, fromCountry: country }, mode || 'optional');
+    }
+    assert.equal(read('', 'United States').from, 'X, NJ, United States');
+    assert.equal(read('Ontario', 'Canada').from, 'X, ON, Canada');
+    assert.equal(read('Bavaria', 'Germany').from, 'X, Bavaria, Germany');
+    assert.equal(read('', 'Germany').error, 'location-incomplete');
+    assert.equal(read('', 'Germany', 'required').error, 'location-required');
+    assert.equal(read('', 'Canada').error, 'location-incomplete');
 });
 
 test('optional: country may be cleared', function() {
@@ -116,8 +196,8 @@ test('non-string posted values are treated as blank', function() {
 
 test('each part is capped in length', function() {
     var long = 'x'.repeat(500);
-    var result = location.readLocation({ fromCity: long, fromState: long, fromCountry: 'Canada' }, 'required');
-    assert.equal(result.from.length, location.MAX_PART_LENGTH * 2 + ', , Canada'.length);
+    var result = location.readLocation({ fromCity: long, fromState: long, fromCountry: 'France' }, 'required');
+    assert.equal(result.from.length, location.MAX_PART_LENGTH * 2 + ', , France'.length);
 });
 
 // ---------- Attendee form ----------
@@ -130,6 +210,7 @@ function renderForm(locals) {
         emailMode: 'off',
         locationMode: 'optional',
         countryChoices: countries.choices('United States'),
+        stateChoices: states.choices('United States', 'NJ'),
         error: null
     }, locals));
 }
@@ -183,8 +264,44 @@ test('no country is pre-selected when the venue country is unknown or not on the
     }
 });
 
+function stateOptions(html) {
+    var select = html.match(/<select[^>]*id="FromState"[^]*?<\/select>/)[0];
+    return Array.from(select.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)</g), function(match) {
+        return { value: match[1], selected: !!match[2], label: match[3] };
+    });
+}
+
+test('State / Province is a dropdown of the venue country with its state selected', async function() {
+    var html = await renderForm({ stateChoices: states.choices('Canada', 'ON') });
+    var options = stateOptions(html);
+    assert.equal(options.length, 14);
+    assert.deepEqual(options.filter(function(o) { return o.selected; }), [{ value: 'ON', selected: true, label: 'Ontario' }]);
+    assert.match(html, /<noscript>[^]*name="fromStateOther"[^]*<\/noscript>/);
+});
+
+test('an unknown venue state selects nothing', async function() {
+    for (var name of ['', undefined, null, 'ON', '"><b>']) {
+        var options = stateOptions(await renderForm({ stateChoices: states.choices('United States', name) }));
+        assert.equal(options.length, 52);
+        assert.ok(!options.some(function(o) { return o.selected; }));
+    }
+});
+
+test('State / Province is free text for a venue country without a list', async function() {
+    for (var name of ['France', '', undefined]) {
+        var html = await renderForm({ stateChoices: states.choices(name, 'NJ') });
+        assert.match(fieldTag(html, 'FromState'), /^<input[^>]*type="text"/);
+        assert.ok(!/value="NJ"|<noscript>/.test(html));
+    }
+});
+
+test('a State dropdown is not natively required: without JavaScript another country leaves it blank', async function() {
+    var html = await renderForm({ locationMode: 'required' });
+    assert.ok(!/\srequired/.test(fieldTag(html, 'FromState')));
+});
+
 test('required mode marks all three fields required; optional marks none', async function() {
-    var required = await renderForm({ locationMode: 'required' });
+    var required = await renderForm({ locationMode: 'required', stateChoices: states.choices('France', '') });
     ['FromCity', 'FromState', 'FromCountry'].forEach(function(id) {
         assert.match(fieldTag(required, id), /\srequired/);
     });
