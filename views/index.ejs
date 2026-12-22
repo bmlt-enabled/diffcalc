@@ -3,6 +3,7 @@
 <html lang="en">
 <head>
     <%- include('partials/head', { title: eventTitle }) %>
+    <script src="/javascripts/clean-date.js" defer></script>
     <script src="/javascripts/site.js" defer></script>
 </head>
 <body>
@@ -113,14 +114,17 @@
                 </fieldset>
                 <% } %>
 
-                <fieldset class="field">
+                <%# Without JavaScript this is the server's today; clean-date.js uses the visitor's. %>
+                <% var today = new Date(); %>
+                <fieldset class="field" id="clean-date" data-start-today>
                     <legend>Clean date</legend>
+                    <input type="hidden" name="localDate" id="local-date"/>
                     <div class="date-fields">
                         <div class="select date-month">
                             <label for="month">Month</label>
                             <select name="month" id="month">
                                 <% ['January','February','March','April','May','June','July','August','September','October','November','December'].forEach(function(name, i) { %>
-                                <option value="<%= i + 1 %>"<%= i === 11 ? ' selected' : '' %>><%= name %></option>
+                                <option value="<%= i + 1 %>"<%= i === today.getMonth() ? ' selected' : '' %>><%= name %></option>
                                 <% }); %>
                             </select>
                         </div>
@@ -129,7 +133,7 @@
                             <label for="day">Day</label>
                             <select name="day" id="day">
                                 <% for (var d = 1; d <= 31; d++) { %>
-                                <option value="<%= d %>"<%= d === 31 ? ' selected' : '' %>><%= d %></option>
+                                <option value="<%= d %>"<%= d === today.getDate() ? ' selected' : '' %>><%= d %></option>
                                 <% } %>
                             </select>
                         </div>
@@ -139,7 +143,7 @@
                             <select name="year" id="year">
                                 <%
                                 var inceptionYear = 1953;
-                                var thisYear = (new Date()).getFullYear();
+                                var thisYear = today.getFullYear();
                                 for (var year = thisYear; year >= inceptionYear; year--) { %>
                                 <option value="<%= year %>"<%= year === thisYear ? ' selected' : '' %>><%= year %></option>
                                 <% } %>

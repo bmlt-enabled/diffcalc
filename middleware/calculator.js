@@ -21,27 +21,54 @@ var self = {
         return EARTH_RADIUS_MILES * c;
     },
 
-    // A clean date must be a real calendar date (no Feb 31) and not after today.
-    'isValidCleanDate' : function(year, month, day) {
+    // "Today" for a visitor: the local date their browser sent (YYYY-MM-DD) if
+    // it is within one day of the server's date, which covers every time zone.
+    // Anything else falls back to the server's date.
+    'today': function(localDate) {
+        var serverToday = moment().startOf('day');
+        if (typeof localDate !== 'string') {
+            return serverToday;
+        }
+        var date = moment(localDate, 'YYYY-MM-DD', true);
+        var plausible = date.isValid() &&
+            !date.isBefore(serverToday.clone().subtract(1, 'day'), 'day') &&
+            !date.isAfter(serverToday.clone().add(1, 'day'), 'day');
+        return plausible ? date : serverToday;
+    },
+
+    // The saved clean date of a record, as a moment, if it could have been
+    // somebody's "today" by now, otherwise null. An organizer behind the
+    // attendee's time zone can still save the record with that date.
+    'savedCleanDate': function(record) {
+        var serverTomorrow = moment().add(1, 'day');
+        if (!record || !self.isValidCleanDate(record.year, record.month, record.day, serverTomorrow)) {
+            return null;
+        }
+        return moment([Number(record.year), Number(record.month) - 1, Number(record.day)]);
+    },
+
+    // A clean date must be a real calendar date (no Feb 31) and not after
+    // today (a moment; the server's date if left out).
+    'isValidCleanDate' : function(year, month, day, today) {
         var y = Number(year), m = Number(month), d = Number(day);
         if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) {
             return false;
         }
 
         var date = moment([y, m - 1, d]);
-        return date.isValid() && !date.isAfter(moment(), 'day');
+        return date.isValid() && !date.isAfter(today || moment(), 'day');
     },
 
-    'calculate' : function(year, month, day) {
+    'calculate' : function(year, month, day, today) {
         // invalid or future dates have no clean time to report
-        if (!self.isValidCleanDate(year, month, day)) {
+        if (!self.isValidCleanDate(year, month, day, today)) {
             return null;
         }
 
         // calculate the time
         var fromDate, toDate, daysBetween, monthsBetween, yearsBetween;
         var startDate = moment([Number(year), Number(month) - 1, Number(day)]);
-        var endDate = moment();
+        var endDate = today || moment();
 
         fromDate = startDate;
         toDate = endDate;
