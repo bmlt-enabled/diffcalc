@@ -7,4 +7,20 @@
         </svg>
         <span>CleanTime<span class="brand__dot">.</span>live</span>
     </span>
+    <%# Only pages that pass `menu` (a list of { href, label }) get the phone menu. %>
+    <% if (locals.menu) { %>
+    <details class="menu" id="event-menu">
+        <summary class="menu__toggle">
+            <span class="visually-hidden">Menu</span>
+            <svg class="menu__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+        </summary>
+        <nav class="menu__panel" aria-label="Event pages">
+            <% menu.forEach(function(link) { %>
+            <a class="menu__link" href="<%= link.href %>"><%= link.label %></a>
+            <% }); %>
+        </nav>
+    </details>
+    <% } %>
 </header>
