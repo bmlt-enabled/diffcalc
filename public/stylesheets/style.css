@@ -557,12 +557,68 @@ input[type="submit"]:active {
 
 .button-row > * { flex: 1 1 12rem; }
 
-/* Event page secondary navigation */
-.event-nav {
+/* Event page secondary navigation: a menu in the header on phones, buttons
+   under the form when there's room. Only one is ever displayed. */
+.event-nav { display: none; }
+
+.menu { position: relative; }
+
+.menu__toggle {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
-  margin-top: var(--space-6);
+  place-items: center;
+  width: 3rem;                    /* 48px tap target */
+  height: 3rem;
+  margin-block: -0.5rem;          /* keeps the header as tall as without it */
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-primary);
+  list-style: none;
+  cursor: pointer;
+}
+
+.menu__toggle::-webkit-details-marker { display: none; }
+
+.menu[open] .menu__toggle { background: var(--color-surface-sunk); }
+
+.menu__icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.menu__panel {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + var(--space-4));
+  right: 0;
+  width: 13rem;
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.menu__link {
+  display: flex;
+  align-items: center;
+  min-height: 3rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.menu__link:hover { background: var(--color-surface-sunk); }
+
+@media (min-width: 40rem) {
+  .menu { display: none; }
+
+  .event-nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-3);
+    margin-top: var(--space-6);
+  }
 }
 
 /* ---------- Celebration / stage ---------- */

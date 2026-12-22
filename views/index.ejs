@@ -1,14 +1,20 @@
 <% var eventTitle = (!!configuration && configuration.title) || 'Sobriety Calculator'; %>
+<%# In the header menu on phones, under the form from 40rem up. %>
+<% var eventLinks = [
+    { href: '/' + hash + '/total', label: 'Total time' },
+    { href: '/' + hash + '/qr', label: 'QR code' }
+]; %>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <%- include('partials/head', { title: eventTitle }) %>
     <script src="/javascripts/clean-date.js" defer></script>
     <script src="/javascripts/site.js" defer></script>
+    <script src="/javascripts/event-menu.js" defer></script>
 </head>
 <body>
     <main class="shell">
-        <%- include('partials/masthead') %>
+        <%- include('partials/masthead', { menu: eventLinks }) %>
 
         <div class="stack">
             <div>
@@ -156,8 +162,9 @@
             </form>
 
             <nav class="event-nav" aria-label="Event pages">
-                <a class="button button--secondary" href="/<%= hash %>/total">Total time</a>
-                <a class="button button--secondary" href="/<%= hash %>/qr">QR code</a>
+                <% eventLinks.forEach(function(link) { %>
+                <a class="button button--secondary" href="<%= link.href %>"><%= link.label %></a>
+                <% }); %>
             </nav>
         </div>
     </main>
