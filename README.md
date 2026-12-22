@@ -56,6 +56,14 @@ Wi-Fi without any map service. The outline is
 [Natural Earth](https://www.naturalearthdata.com/) data (public domain);
 `node scripts/build-map-data.js` rebuilds it.
 
+### Clean date
+
+The attendee form starts on today and offers no later date, in the
+visitor's own time zone, so it never needs updating for a new year. The
+browser sends its local date along; the server uses it as "today" when it is
+within one day of the server's date (which covers every time zone) and its
+own date otherwise. The local date is never stored.
+
 ### Attendee form fields
 
 The configure page sets, per event, whether the attendee form shows the

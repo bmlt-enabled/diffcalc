@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
     <%- include('partials/head', { title: 'Edit Record' }) %>
+    <script src="/javascripts/clean-date.js" defer></script>
 </head>
 <body>
     <main class="shell">
@@ -45,8 +46,9 @@
                 </div>
                 <% } %>
 
-                <fieldset class="field">
+                <fieldset class="field" id="clean-date" data-saved-date="<%= savedDate %>">
                     <legend>Clean date</legend>
+                    <input type="hidden" name="localDate" id="local-date"/>
                     <div class="date-fields">
                         <div class="select date-month">
                             <label for="month">Month</label>
@@ -71,7 +73,8 @@
                             <select name="year" id="year">
                                 <%
                                 var inceptionYear = 1953;
-                                var thisYear = (new Date()).getFullYear();
+                                // The saved date can be a day ahead of the server, in the next year.
+                                var thisYear = Math.max((new Date()).getFullYear(), savedDate ? Number(record.year) : 0);
                                 for (var year = thisYear; year >= inceptionYear; year--) { %>
                                 <option value="<%= year %>"<%= record.year == year ? ' selected' : '' %>><%= year %></option>
                                 <% } %>

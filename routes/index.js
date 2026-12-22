@@ -151,9 +151,13 @@ router.post("/:hash/submit", function(req, res, next) {
     delete allFields[field];
   });
 
+  // The visitor's own date, only used to know their "today". Never stored.
+  var today = calculator.today(allFields.localDate);
+  delete allFields.localDate;
+
   var hash = req.params.hash;
 
-  if (!calculator.isValidCleanDate(year, month, day)) {
+  if (!calculator.isValidCleanDate(year, month, day, today)) {
     return res.redirect('/' + hash + '?error=invalid-date');
   }
 
@@ -193,7 +197,7 @@ router.post("/:hash/submit", function(req, res, next) {
 
       // No duplicate - calculate and save. A required location that can't be
       // found still saves: the clean time matters more than the distance.
-      var calculated = calculator.calculate(year, month, day);
+      var calculated = calculator.calculate(year, month, day, today);
       if (from && askLocation) {
         await applyTravel(allFields, from, configuration, eventUrl(req, hash));
       }
@@ -377,9 +381,11 @@ router.get("/:hash/record/edit/:key", requireAuth, function(req, res, next) {
     store.get(req.params.hash, key, function(record) {
       if (record) {
         record._key = key;
+        var saved = calculator.savedCleanDate(record);
         res.render('edit-record', {
           hash: req.params.hash,
           record: record,
+          savedDate: saved ? saved.format('YYYY-MM-DD') : '',
           travelEnabled: locationShown(configuration),
           showEmail: emailMode(configuration) !== 'off',
           error: req.query.error || null
@@ -407,16 +413,22 @@ router.post("/:hash/record/edit/:key", requireAuth, function(req, res, next) {
   req.body.firstname = firstname;
   req.body.lastname = lastname;
   clearTravel(req.body);
-
-  if (!calculator.isValidCleanDate(year, month, day)) {
-    return res.redirect('/' + hash + '/record/edit/' + encodeURIComponent(oldKey) + '?error=invalid-date');
-  }
+  // The organizer's own date, only used to know their "today". Never stored.
+  var today = calculator.today(req.body.localDate);
+  delete req.body.localDate;
 
   // Use lowercase for key to match submit route
   var newKey = firstname.toLowerCase() + "_" + lastname.toLowerCase() + "_" + month + "-" + day + "-" + year;
 
   store.getConfig(hash, function(configuration) {
     store.get(hash, oldKey, async function(old) {
+      // Same limit as on the page: today, or the saved date if that is later.
+      var saved = calculator.savedCleanDate(old);
+      var latest = saved && saved.isAfter(today) ? saved : today;
+      if (!calculator.isValidCleanDate(year, month, day, latest)) {
+        return res.redirect('/' + hash + '/record/edit/' + encodeURIComponent(oldKey) + '?error=invalid-date');
+      }
+
       var record = req.body;
 
       if (emailMode(configuration) === 'off') {

@@ -44,3 +44,44 @@ test('grandTotal: no distances means zero travelers', function() {
     var empty = calculator.grandTotal(null);
     assert.equal(empty.travelerCount, 0);
 });
+
+function serverAt(t, local) {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(local) });
+}
+
+function todayFor(localDate) {
+    return calculator.today(localDate).format('YYYY-MM-DD');
+}
+
+test('today: a local date within one day of the server\'s is used', function(t) {
+    serverAt(t, '2026-12-31T23:30:00');
+    assert.equal(todayFor('2027-01-01'), '2027-01-01');
+    assert.equal(todayFor('2026-12-31'), '2026-12-31');
+    assert.equal(todayFor('2026-12-30'), '2026-12-30');
+});
+
+test('today: missing, malformed or out-of-range falls back to the server\'s date', function(t) {
+    serverAt(t, '2027-02-28T00:30:00');
+    [undefined, '', 'tomorrow', '2027-2-28', '2027-02-29', '2027-03-02', '2027-02-26', '2027-03-01T00:00', ['2027-03-01'], {}]
+        .forEach(function(value) {
+            assert.equal(todayFor(value), '2027-02-28', JSON.stringify(value));
+        });
+});
+
+test('calculate: counts to the visitor\'s today', function(t) {
+    serverAt(t, '2026-12-31T23:30:00');
+    var ahead = calculator.today('2027-01-01');
+    assert.deepEqual(calculator.calculate(2027, 1, 1, ahead), { years: 0, months: 0, days: 0, totalDays: 0 });
+    assert.deepEqual(calculator.calculate(2026, 12, 31, ahead), { years: 0, months: 0, days: 1, totalDays: 1 });
+    assert.deepEqual(calculator.calculate(2026, 1, 1, ahead), { years: 1, months: 0, days: 0, totalDays: 365 });
+    assert.equal(calculator.calculate(2027, 1, 1), null);
+    assert.equal(calculator.calculate(2026, 12, 31, calculator.today('2026-12-30')), null);
+});
+
+test('calculate: February 29 for a visitor ahead of the server', function(t) {
+    serverAt(t, '2028-02-28T23:30:00');
+    var ahead = calculator.today('2028-02-29');
+    assert.equal(calculator.calculate(2028, 2, 29, ahead).totalDays, 0);
+    assert.equal(calculator.calculate(2024, 2, 29, ahead).years, 4);
+    assert.equal(calculator.calculate(2028, 2, 29), null);
+});
