@@ -357,7 +357,7 @@ test('map label finds towns that are not a "locality"', function() {
         postal_town: 'Reading', administrative_area_level_1: 'England', country: ['United Kingdom', 'GB']
     })), 'Reading, England, United Kingdom');
     assert.equal(location.labelFromResult(result({
-        sublocality: 'Brooklyn', administrative_area_level_1: ['New York', 'NY'], country: US
+        sublocality_level_2: 'Some Blocks', sublocality_level_1: 'Brooklyn', administrative_area_level_1: ['New York', 'NY'], country: US
     })), 'Brooklyn, NY, United States');
 });
 

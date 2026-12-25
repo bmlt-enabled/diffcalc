@@ -25,3 +25,47 @@ test('a tap finds the closest dot within reach', function() {
     assert.equal(tooltip.nearest(dots, 100, 140, 24), -1);
     assert.equal(tooltip.nearest([], 0, 0, 24), -1);
 });
+
+// Just enough of a page for init: dots as { x, label? }, 5px in radius.
+function page(dots) {
+    var listeners = {};
+    var tip = { hidden: true, style: {}, getBoundingClientRect: function() { return TIP; } };
+    var circles = dots.map(function(dot) {
+        var place = dot.label && {
+            getAttribute: function() { return dot.label; },
+            querySelector: function() { return circle; }
+        };
+        var circle = {
+            closest: function() { return place || null; },
+            getBoundingClientRect: function() { return { left: dot.x - 5, top: 95, width: 10, height: 10 }; }
+        };
+        if (place) place.closest = circle.closest;
+        return circle;
+    });
+    var frame = {
+        querySelectorAll: function(selector) {
+            return selector === '.travel-map__dot' ? circles : circles.map(function(c) { return c.closest(); }).filter(Boolean);
+        },
+        getBoundingClientRect: function() { return { left: 0, top: 0, width: FRAME.width, height: FRAME.height }; },
+        addEventListener: function(type, listener) { listeners[type] = listener; }
+    };
+    global.window = { addEventListener: function() {} };
+    tooltip.init({
+        getElementById: function(id) { return id === 'travel-map' ? frame : tip; },
+        addEventListener: function() {}
+    });
+    return {
+        tip: tip,
+        tap: function(x, target) { listeners.click({ clientX: x, clientY: 100, target: target || {} }); },
+        circles: circles
+    };
+}
+
+test('a tap on a dot without a label never shows its neighbour\'s place', function() {
+    var map = page([{ x: 100, label: 'Toronto, ON, Canada' }, { x: 120 }]);
+    map.tap(120, map.circles[1]);
+    assert.equal(map.tip.hidden, true);
+    map.tap(90);
+    assert.equal(map.tip.hidden, false);
+    assert.equal(map.tip.textContent, 'Toronto, ON, Canada');
+});

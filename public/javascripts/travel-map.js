@@ -53,7 +53,9 @@
             return;
         }
 
-        var places = Array.from(frame.querySelectorAll('.travel-map__place'));
+        // Every dot, labelled or not: a tap on one without a label must not
+        // fall through to its neighbour's.
+        var dots = Array.from(frame.querySelectorAll('.travel-map__dot'));
         var shown = null;  // the dot whose tooltip is up
         var pinned = null; // the tapped or focused dot, which outlasts a hover
 
@@ -62,8 +64,8 @@
         }
 
         // Measured each time: the map scales with the window.
-        function circle(place) {
-            var box = place.querySelector('.travel-map__dot').getBoundingClientRect();
+        function circle(dot) {
+            var box = dot.getBoundingClientRect();
             var origin = frame.getBoundingClientRect();
             return {
                 x: box.left + box.width / 2 - origin.left,
@@ -79,9 +81,7 @@
                 return;
             }
             tip.textContent = place.getAttribute('aria-label');
-            // Back to the corner first, so its width isn't limited by where it was.
-            tip.style.left = tip.style.top = '0';
-            var at = position(circle(place), tip.getBoundingClientRect(), frame.getBoundingClientRect());
+            var at = position(circle(place.querySelector('.travel-map__dot')), tip.getBoundingClientRect(), frame.getBoundingClientRect());
             tip.style.left = at.left + 'px';
             tip.style.top = at.top + 'px';
         }
@@ -119,8 +119,8 @@
 
         frame.addEventListener('click', function(event) {
             var origin = frame.getBoundingClientRect();
-            var i = nearest(places.map(circle), event.clientX - origin.left, event.clientY - origin.top, TAP_REACH);
-            pin(placeAt(event.target) || places[i] || null);
+            var i = nearest(dots.map(circle), event.clientX - origin.left, event.clientY - origin.top, TAP_REACH);
+            pin(placeAt(event.target) || placeAt(dots[i]));
         });
 
         // Not click: iOS doesn't send it for taps on plain page background.

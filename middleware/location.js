@@ -69,9 +69,10 @@ function stateFromResult(result) {
 }
 
 // What Google calls a town differs by country: most have a "locality", the UK
-// a "postal_town"; New York's boroughs are only a "sublocality" and some
-// townships only an "administrative_area_level_3".
-var CITY_TYPES = ['locality', 'postal_town', 'sublocality', 'administrative_area_level_3'];
+// a "postal_town"; New York's boroughs are only a "sublocality_level_1" (finer
+// levels are neighbourhoods, too precise for the map) and some townships only
+// an "administrative_area_level_3".
+var CITY_TYPES = ['locality', 'postal_town', 'sublocality_level_1', 'administrative_area_level_3'];
 
 // The first address component of this type, or null.
 function findComponent(result, type) {
