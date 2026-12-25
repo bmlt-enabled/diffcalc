@@ -24,8 +24,9 @@ function isEnabled() {
     return config() !== null;
 }
 
-// Geocode free text. Resolves to { address, country, state, lat, lon } or
-// null. country and state are '' when the result doesn't name a listed one.
+// Geocode free text. Resolves to { address, label, country, state, lat, lon }
+// or null. country and state are '' when the result doesn't name a listed one.
+// label is "City, State, Country" with no street or postal code, or ''.
 async function geocode(search, referrer) {
     var cfg = config();
     var text = (search || '').trim();
@@ -73,6 +74,7 @@ async function geocode(search, referrer) {
 
         return {
             address: result.formatted_address || text,
+            label: travelFrom.labelFromResult(result),
             country: travelFrom.countryFromResult(result),
             state: travelFrom.stateFromResult(result),
             lat: lat,

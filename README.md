@@ -64,7 +64,12 @@ place, with the abbreviation for listed states ("Paramus, NJ, United States").
 
 The **Total time** page then also shows a map: one dot per place people
 traveled from (with a number when several share it) and a pin for the
-venue. It never shows names or dates. The map is drawn on the server from
+venue. Pointing at a dot, tapping it or reaching it with the Tab key shows
+its city, state / province and country, and how many people share it:
+"Toronto, ON, Canada · 3 people". That label is built from the geocoder's
+city, state and country only, never from what the visitor typed, so no
+street or postal code can appear. The page never shows people's names or
+dates. The map is drawn on the server from
 an outline bundled in `middleware/map-data.json`, so it works on venue
 Wi-Fi without any map service. The outline is
 [Natural Earth](https://www.naturalearthdata.com/) data (public domain);

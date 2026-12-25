@@ -1,7 +1,7 @@
 // The Total time page's map: where attendees traveled from, drawn server-side
 // as SVG over a bundled outline (see scripts/build-map-data.js), so the page
 // needs no tile server. Nothing in here ever sees a name or a clean date
-// except originsFrom, which reduces records to places and counts.
+// except originsFrom, which reduces records to places, their labels and counts.
 var outline = require('./map-data.json');
 
 var WIDTH = 960;
@@ -156,8 +156,20 @@ function radius(count) {
     return count === 1 ? 9 : Math.min(34, Math.round(10 + 3.5 * Math.sqrt(count)));
 }
 
+// The label given most often (the first of them on a tie), or ''.
+function mostCommon(labels) {
+    var counts = new Map();
+    labels.forEach(function(label) { counts.set(label, (counts.get(label) || 0) + 1); });
+    var best = '';
+    counts.forEach(function(count, label) {
+        if (count > (counts.get(best) || 0)) best = label;
+    });
+    return best;
+}
+
 var self = {
-    // Stored records to [{ lat, lon, count }], one per distinct place.
+    // Stored records to [{ lat, lon, label, count }], one per distinct place.
+    // label is "City, State, Country", or '' if none of its records has one.
     // Coordinates are rounded to 2 decimals (about a kilometre).
     'originsFrom': function(data) {
         var places = new Map();
@@ -166,10 +178,14 @@ var self = {
             if (!Number.isFinite(record.fromLat) || !Number.isFinite(record.fromLon)) return;
             var lat = round2(record.fromLat), lon = round2(record.fromLon);
             var id = lat + ',' + lon;
-            if (!places.has(id)) places.set(id, { lat: lat, lon: lon, count: 0 });
-            places.get(id).count += 1;
+            if (!places.has(id)) places.set(id, { lat: lat, lon: lon, labels: [], count: 0 });
+            var place = places.get(id);
+            place.count += 1;
+            if (record.fromLabel) place.labels.push(record.fromLabel);
         });
-        return Array.from(places.values());
+        return Array.from(places.values(), function(place) {
+            return { lat: place.lat, lon: place.lon, label: mostCommon(place.labels), count: place.count };
+        });
     },
 
     // Everything the view draws, in SVG units, or null with nothing to show.
@@ -189,7 +205,7 @@ var self = {
 
         // Biggest first, so small dots stay visible on top.
         var dots = origins.slice().sort(function(a, b) { return b.count - a.count; }).map(function(origin) {
-            return Object.assign(position(origin), { count: origin.count, r: radius(origin.count) });
+            return Object.assign(position(origin), { label: origin.label || '', count: origin.count, r: radius(origin.count) });
         });
 
         // Stand the pin on top of a dot at the venue instead of over its number.

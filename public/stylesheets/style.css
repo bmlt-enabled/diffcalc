@@ -1082,6 +1082,8 @@ input[type="submit"]:active {
   margin-top: var(--space-4);
 }
 
+.travel-map__frame { position: relative; }
+
 .travel-map__svg {
   display: block;
   width: 100%;
@@ -1117,7 +1119,39 @@ input[type="submit"]:active {
   text-anchor: middle;
 }
 
+.travel-map__place { cursor: pointer; }
+.travel-map__place:focus-visible { outline: none; }
+
+.travel-map__place:hover .travel-map__dot,
+.travel-map__place:focus-visible .travel-map__dot {
+  stroke: var(--stage-ink);
+  stroke-width: 4;
+}
+
+/* Placed over its dot, inside the frame, by travel-map.js. */
+.travel-map__tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  padding: var(--space-2) var(--space-3);
+  font-size: clamp(1rem, 0.7rem + 0.9vw, 2rem);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--stage-bg);
+  background: var(--stage-ink);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  pointer-events: none;           /* never in the way of the dots under it */
+}
+
+.travel-map__tip[hidden] { display: none; }
+
 .travel-map__venue {
+  pointer-events: none;           /* the pin may stand over a dot */
   fill: var(--stage-ink);
   stroke: var(--stage-bg);
   stroke-width: 2;
@@ -1166,6 +1200,7 @@ input[type="submit"]:active {
     --stage-map-line: #999;
   }
   .travel-map { break-inside: avoid; }
+  .travel-map__tip { display: none; }
   .travel-map__dot,
   .travel-map__venue { stroke: #fff; }
   .travel-map__count { fill: #fff; }
