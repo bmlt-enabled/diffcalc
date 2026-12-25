@@ -156,6 +156,13 @@ function rowToConfig(row) {
     };
 }
 
+// Every method resolves to its result, and rejects if the database fails (save
+// resolves to the error instead). The callbacks are optional.
+function finish(callback, result) {
+    if (callback != null) callback(result);
+    return result;
+}
+
 module.exports = {
     'fieldMode': fieldMode,
 
@@ -212,11 +219,7 @@ module.exports = {
             args: [hash]
         });
 
-        if (result.rows.length > 0) {
-            callback(rowToConfig(result.rows[0]));
-        } else {
-            callback(null);
-        }
+        return finish(callback, result.rows.length > 0 ? rowToConfig(result.rows[0]) : null);
     },
 
     // Submission methods
@@ -255,7 +258,7 @@ module.exports = {
             results[row.key] = row.value;
         });
 
-        callback(results);
+        return finish(callback, results);
     },
 
     'export': async function(hash, callback) {
@@ -277,7 +280,7 @@ module.exports = {
             });
         }
 
-        callback(exportText);
+        return finish(callback, exportText);
     },
 
     'get': async function(hash, key, callback) {
@@ -289,11 +292,7 @@ module.exports = {
             args: [hash, key]
         });
 
-        if (result.rows.length > 0) {
-            callback(JSON.parse(result.rows[0].value));
-        } else {
-            callback(null);
-        }
+        return finish(callback, result.rows.length > 0 ? JSON.parse(result.rows[0].value) : null);
     },
 
     'delete': async function(hash, key, callback) {
@@ -305,6 +304,6 @@ module.exports = {
             args: [hash, key]
         });
 
-        if (callback != null) callback(result.rowsAffected);
+        return finish(callback, result.rowsAffected);
     }
 };

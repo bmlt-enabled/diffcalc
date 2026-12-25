@@ -18,6 +18,16 @@ app.set('view engine', 'ejs');
 // uncomment after placing your favicon in /public
 // app.use(favicon(path.join(__dirname, 'public', 'favicon.ico')));
 app.use(logger('dev'));
+// Only the app's own script files run. Organisers can put HTML in an event's
+// message, and this keeps a script in there from running.
+app.disable('x-powered-by');
+app.use(function(req, res, next) {
+  res.set({
+    'Content-Security-Policy': "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'",
+    'X-Content-Type-Options': 'nosniff'
+  });
+  next();
+});
 app.use(bodyParser.urlencoded({ extended: false }));
 // Every form field is sent once, as text. A repeated field would arrive as an
 // array, which the routes and the database don't expect.
@@ -70,9 +80,14 @@ if (app.get('env') === 'development') {
 // production error handler
 // no stacktraces leaked to user
 app.use(function(err, req, res, next) {
-  res.status(err.status || 500);
+  var status = err.status || 500;
+  if (status >= 500) {
+    console.error(err);
+  }
+  res.status(status);
   res.render('error', {
-    message: err.message,
+    // A server error's own message can describe the database.
+    message: status >= 500 ? 'Something went wrong. Please try again.' : err.message,
     error: {}
   });
 });

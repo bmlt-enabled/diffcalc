@@ -8,7 +8,11 @@ var travelFrom = require('../middleware/location');
 var countries = require('../middleware/countries');
 var states = require('../middleware/states');
 var travelMap = require('../middleware/travel-map');
+var loginLimit = require('../middleware/login-limit');
 var router = express.Router();
+
+// Routes that use the database are async and await every call: Express then
+// turns a failure into an error page. In a callback it would stop the server.
 
 // Event addresses are put into redirects ('/' + hash). A slash or backslash
 // (sent as %2F or %5C) would turn those into links to another site.
@@ -95,7 +99,7 @@ async function applyTravel(record, from, configuration, referrer) {
 // After the venue moves (or is cleared), recompute every stored distance from
 // the saved coordinates. No geocoding needed.
 async function recalculateMiles(hash, configuration) {
-  var all = await new Promise(function(resolve) { store.getAll(hash, resolve); });
+  var all = await store.getAll(hash);
   var keys = Object.keys(all || {});
   for (var i = 0; i < keys.length; i++) {
     var record = JSON.parse(all[keys[i]]);
@@ -105,7 +109,8 @@ async function recalculateMiles(hash, configuration) {
     } else {
       delete record.miles;
     }
-    await store.save(hash, keys[i], record);
+    var err = await store.save(hash, keys[i], record);
+    if (err) throw err;
   }
 }
 
@@ -137,26 +142,24 @@ function requireAuth(req, res, next) {
   }
 }
 
-router.get('/:hash', function(req, res, next) {
-  store.getConfig(req.params.hash, function(configuration) {
-    if (configuration) {
-      res.render('index', {
-        hash: req.params.hash,
-        configuration: configuration,
-        travelEnabled: locationShown(configuration),
-        emailMode: emailMode(configuration),
-        locationMode: locationMode(configuration),
-        countryChoices: countries.choices(configuration.venueCountry),
-        stateChoices: states.choices(configuration.venueCountry, configuration.venueState),
-        error: req.query.error || null
-      });
-    } else {
-      res.send(404);
-    }
+router.get('/:hash', async function(req, res) {
+  var configuration = await store.getConfig(req.params.hash);
+  if (!configuration) {
+    return res.status(404).send('No one lives here yet!');
+  }
+  res.render('index', {
+    hash: req.params.hash,
+    configuration: configuration,
+    travelEnabled: locationShown(configuration),
+    emailMode: emailMode(configuration),
+    locationMode: locationMode(configuration),
+    countryChoices: countries.choices(configuration.venueCountry),
+    stateChoices: states.choices(configuration.venueCountry, configuration.venueState),
+    error: req.query.error || null
   });
 });
 
-router.post("/:hash/submit", function(req, res, next) {
+router.post("/:hash/submit", async function(req, res) {
   // Plain numbers, so "01" and " 1" are the same date as "1".
   var day = String(Number(req.body.day));
   var month = String(Number(req.body.month));
@@ -187,105 +190,87 @@ router.post("/:hash/submit", function(req, res, next) {
   // Use lowercase for key to make duplicate check case-insensitive
   var key = firstname.toLowerCase() + "_" + lastname.toLowerCase() + "_" + month + "-" + day + "-" + year;
 
-  store.getConfig(hash, function(configuration) {
-    if (!configuration) {
-      return res.status(404).send('No one lives here yet!');
-    }
-    var askEmail = emailMode(configuration);
-    var askLocation = locationShown(configuration);
+  var configuration = await store.getConfig(hash);
+  if (!configuration) {
+    return res.status(404).send('No one lives here yet!');
+  }
+  var askEmail = emailMode(configuration);
 
-    if (askEmail !== 'off') {
-      allFields.email = postedEmail;
-    }
+  if (askEmail !== 'off') {
+    allFields.email = postedEmail;
+  }
 
-    // The browser enforces these too; check again in case it didn't.
-    if (askEmail === 'required' && !postedEmail) {
-      return res.redirect('/' + hash + '?error=email-required');
+  // The browser enforces these too; check again in case it didn't.
+  if (askEmail === 'required' && !postedEmail) {
+    return res.redirect('/' + hash + '?error=email-required');
+  }
+  var from = '';
+  if (locationShown(configuration)) {
+    var place = travelFrom.readLocation(postedPlace, locationMode(configuration));
+    if (place.error) {
+      return res.redirect('/' + hash + '?error=' + place.error);
     }
-    var from = '';
-    if (askLocation) {
-      var place = travelFrom.readLocation(postedPlace, locationMode(configuration));
-      if (place.error) {
-        return res.redirect('/' + hash + '?error=' + place.error);
-      }
-      from = cleanPlace(place.from);
-    }
+    from = cleanPlace(place.from);
+  }
 
-    // Check for duplicate before saving
-    store.get(hash, key, async function(existing) {
-      if (existing) {
-        // Duplicate found - redirect back with error message
-        return res.redirect('/' + hash + '?error=duplicate');
-      }
+  // Check for duplicate before saving
+  if (await store.get(hash, key)) {
+    return res.redirect('/' + hash + '?error=duplicate');
+  }
 
-      // No duplicate - calculate and save. A required location that can't be
-      // found still saves: the clean time matters more than the distance.
-      var calculated = calculator.calculate(year, month, day, today);
-      if (from && askLocation) {
-        await applyTravel(allFields, from, configuration, eventUrl(req, hash));
-      }
-      store.save(hash, key, allFields, function(err) {
-        if (err) {
-          return res.redirect('/' + hash + '?error=save-failed');
-        }
-        res.render('submitted', { hash: hash, allFields: allFields, calculated: calculated });
-      });
-    });
+  // No duplicate - calculate and save. A required location that can't be
+  // found still saves: the clean time matters more than the distance.
+  var calculated = calculator.calculate(year, month, day, today);
+  if (from) {
+    await applyTravel(allFields, from, configuration, eventUrl(req, hash));
+  }
+  if (await store.save(hash, key, allFields)) {
+    return res.redirect('/' + hash + '?error=save-failed');
+  }
+  res.render('submitted', { hash: hash, allFields: allFields, calculated: calculated });
+});
+
+router.get("/:hash/total", async function(req, res) {
+  var configuration = await store.getConfig(req.params.hash);
+  var results = await store.getAll(req.params.hash);
+  // This page is projected in the room: the view gets places and counts,
+  // never the records themselves.
+  var map = locationShown(configuration)
+    ? travelMap.build(travelMap.originsFrom(results), { lat: configuration.venueLat, lon: configuration.venueLon })
+    : null;
+
+  res.render('total', {
+    hash: req.params.hash,
+    total: calculator.grandTotal(results),
+    map: map,
+    travelEnabled: geo.isEnabled() && locationMode(configuration) !== 'off'
   });
 });
 
-router.get("/:hash/total", function(req, res, next) {
-  store.getConfig(req.params.hash, function(configuration) {
-    store.getAll(req.params.hash, function(results) {
-      var total = calculator.grandTotal(results);
-      // This page is projected in the room: the view gets places and counts,
-      // never the records themselves.
-      var map = locationShown(configuration)
-        ? travelMap.build(travelMap.originsFrom(results), { lat: configuration.venueLat, lon: configuration.venueLon })
-        : null;
-
-      res.render('total', {
-        total: total,
-        map: map,
-        travelEnabled: geo.isEnabled() && locationMode(configuration) !== 'off'
-      });
-    });
+router.get("/:hash/export", requireAuth, async function(req, res) {
+  var results = await store.export(req.params.hash);
+  res.writeHead(200, {
+    'Content-Type': 'application/force-download',
+    'Content-disposition': 'attachment; filename=emails.txt'
   });
+  res.end(results);
 });
 
-router.get("/:hash/export", requireAuth, function(req, res, next) {
-  store.export(req.params.hash, function(results) {
-    if (results != null) {
-      res.writeHead(200, {
-        'Content-Type': 'application/force-download',
-        'Content-disposition': 'attachment; filename=emails.txt'
-      });
-      res.end(results);
-    } else {
-      res.send(404);
-    }
-  });
-});
-
-router.get("/:hash/qr", function(req, res, next) {
+router.get("/:hash/qr", async function(req, res) {
   var formUrl = 'https://' + req.get('host') + '/' + req.params.hash;
-  store.getConfig(req.params.hash, function(configuration) {
-    if (configuration) {
-      qrcode.generate(formUrl, function(qrCodeDataUrl) {
-        if (qrCodeDataUrl) {
-          res.render('qr-code', {
-            hash: req.params.hash,
-            qrCodeUrl: qrCodeDataUrl,
-            formUrl: formUrl,
-            configuration: configuration
-          });
-        } else {
-          res.status(500).send("Error generating QR code");
-        }
-      });
-    } else {
-      res.send(404);
-    }
+  var configuration = await store.getConfig(req.params.hash);
+  if (!configuration) {
+    return res.status(404).send('No one lives here yet!');
+  }
+  var qrCodeDataUrl = await new Promise(function(resolve) { qrcode.generate(formUrl, resolve); });
+  if (!qrCodeDataUrl) {
+    return res.status(500).send("Error generating QR code");
+  }
+  res.render('qr-code', {
+    hash: req.params.hash,
+    qrCodeUrl: qrCodeDataUrl,
+    formUrl: formUrl,
+    configuration: configuration
   });
 });
 
@@ -295,7 +280,15 @@ router.get("/:hash/configure/login", function(req, res, next) {
 });
 
 router.post("/:hash/configure/login", function(req, res, next) {
+  // Checked before the password, so a blocked guesser can't tell a right one.
+  if (loginLimit.isBlocked(req)) {
+    return res.status(429).render('configure-login', {
+      hash: req.params.hash,
+      error: 'Too many wrong passwords. Try again in 15 minutes.'
+    });
+  }
   if (passwordMatches(req.body.password)) {
+    loginLimit.reset(req);
     res.cookie('configureAuth', String(Date.now() + LOGIN_MS), {
       signed: true,
       httpOnly: true,
@@ -305,6 +298,7 @@ router.post("/:hash/configure/login", function(req, res, next) {
     });
     res.redirect('/' + req.params.hash + '/configure');
   } else {
+    loginLimit.recordFailure(req);
     res.render('configure-login', { hash: req.params.hash, error: 'Invalid password' });
   }
 });
@@ -314,35 +308,28 @@ router.get("/:hash/configure/logout", function(req, res, next) {
   res.redirect('/' + req.params.hash);
 });
 
-function renderConfigure(req, res, configuration, venueError) {
-  store.getAll(req.params.hash, function(datesResults) {
-    var records = [];
+async function renderConfigure(req, res, configuration, venueError) {
+  var results = await store.getAll(req.params.hash);
+  var records = Object.keys(results).map(function(key) {
+    var record = JSON.parse(results[key]);
+    record._key = key;
+    return record;
+  });
 
-    if (datesResults) {
-      Object.keys(datesResults).forEach(function(key) {
-        var record = JSON.parse(datesResults[key]);
-        record._key = key;
-        records.push(record);
-      });
-    }
-
-    res.render('configure', {
-      hash: req.params.hash,
-      configuration: configuration,
-      records: records,
-      travelEnabled: geo.isEnabled(),
-      venueError: venueError || null
-    });
+  res.render('configure', {
+    hash: req.params.hash,
+    configuration: configuration,
+    records: records,
+    travelEnabled: geo.isEnabled(),
+    venueError: venueError || null
   });
 }
 
-router.get("/:hash/configure", requireAuth, function(req, res, next) {
-  store.getConfig(req.params.hash, function(configuration) {
-    renderConfigure(req, res, configuration, null);
-  });
+router.get("/:hash/configure", requireAuth, async function(req, res) {
+  await renderConfigure(req, res, await store.getConfig(req.params.hash), null);
 });
 
-router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
+router.post("/:hash/configure/save", requireAuth, async function(req, res) {
   var hash = req.params.hash;
   var title = req.body.title;
   var message = req.body.message;
@@ -351,20 +338,13 @@ router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
     // Only on the form when the travel feature is on; undefined keeps it.
     locationMode: postedMode(req.body.locationMode)
   };
+  var venue; // undefined keeps the stored venue
 
-  if (!geo.isEnabled()) {
-    // Feature off: leave any stored venue untouched.
-    var settings = Object.assign({ title: title, message: message }, modes);
-    return store.saveConfig(hash, settings, function() {
-      res.redirect('/' + hash + '/configure');
-    });
-  }
-
-  var venueText = cleanPlace(req.body.venue);
-
-  store.getConfig(hash, async function(existing) {
+  // Feature off: leave any stored venue untouched.
+  if (geo.isEnabled()) {
+    var venueText = cleanPlace(req.body.venue);
+    var existing = await store.getConfig(hash);
     var oldLabel = (existing && existing.venueLabel) || '';
-    var venue; // undefined keeps the stored venue
 
     if (venueText === oldLabel && (venueText === '' || venueReady(existing))) {
       venue = undefined;
@@ -386,105 +366,94 @@ router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
       }
       venue = { label: venueText, address: place.address, country: place.country, state: place.state, lat: place.lat, lon: place.lon };
     }
+  }
 
-    var settings = Object.assign({ title: title, message: message, venue: venue }, modes);
-    store.saveConfig(hash, settings, async function() {
-      if (venue !== undefined) {
-        await recalculateMiles(hash, { venueLat: venue.lat, venueLon: venue.lon });
-      }
-      res.redirect('/' + hash + '/configure');
-    });
+  await store.saveConfig(hash, Object.assign({ title: title, message: message, venue: venue }, modes));
+  if (venue !== undefined) {
+    await recalculateMiles(hash, { venueLat: venue.lat, venueLon: venue.lon });
+  }
+  res.redirect('/' + hash + '/configure');
+});
+
+router.post("/:hash/record/delete", requireAuth, async function(req, res) {
+  await store.delete(req.params.hash, req.body.key || '');
+  res.redirect('/' + req.params.hash + '/configure');
+});
+
+// Express has already decoded :key. Decoding it again broke names with a "%".
+router.get("/:hash/record/edit/:key", requireAuth, async function(req, res) {
+  var key = req.params.key;
+  var configuration = await store.getConfig(req.params.hash);
+  var record = await store.get(req.params.hash, key);
+  if (!record) {
+    return res.redirect('/' + req.params.hash + '/configure');
+  }
+  record._key = key;
+  var saved = calculator.savedCleanDate(record);
+  res.render('edit-record', {
+    hash: req.params.hash,
+    record: record,
+    savedDate: saved ? saved.format('YYYY-MM-DD') : '',
+    travelEnabled: locationShown(configuration),
+    showEmail: emailMode(configuration) !== 'off',
+    error: req.query.error || null
   });
 });
 
-router.post("/:hash/record/delete", requireAuth, function(req, res, next) {
-  var key = req.body.key || '';
-  store.delete(req.params.hash, key, function(result) {
-    res.redirect('/' + req.params.hash + '/configure');
-  });
-});
-
-router.get("/:hash/record/edit/:key", requireAuth, function(req, res, next) {
-  var key = decodeURIComponent(req.params.key);
-  store.getConfig(req.params.hash, function(configuration) {
-    store.get(req.params.hash, key, function(record) {
-      if (record) {
-        record._key = key;
-        var saved = calculator.savedCleanDate(record);
-        res.render('edit-record', {
-          hash: req.params.hash,
-          record: record,
-          savedDate: saved ? saved.format('YYYY-MM-DD') : '',
-          travelEnabled: locationShown(configuration),
-          showEmail: emailMode(configuration) !== 'off',
-          error: req.query.error || null
-        });
-      } else {
-        res.redirect('/' + req.params.hash + '/configure');
-      }
-    });
-  });
-});
-
-router.post("/:hash/record/edit/:key", requireAuth, function(req, res, next) {
-  var oldKey = decodeURIComponent(req.params.key);
+router.post("/:hash/record/edit/:key", requireAuth, async function(req, res) {
+  var oldKey = req.params.key;
   var hash = req.params.hash;
+  var record = req.body;
 
-  var day = req.body["day"];
-  var month = req.body["month"];
-  var year = req.body["year"];
-  var firstname = req.body["firstname"].trim();
-  var lastname = req.body["lastname"].trim();
+  var day = record.day;
+  var month = record.month;
+  var year = record.year;
+  var from = cleanPlace(record.from);
 
-  var from = cleanPlace(req.body["from"]);
-
-  // Update req.body with trimmed values
-  req.body.firstname = firstname;
-  req.body.lastname = lastname;
-  clearTravel(req.body);
+  record.firstname = (record.firstname || '').trim();
+  record.lastname = (record.lastname || '').trim();
+  clearTravel(record);
   // The organizer's own date, only used to know their "today". Never stored.
-  var today = calculator.today(req.body.localDate);
-  delete req.body.localDate;
+  var today = calculator.today(record.localDate);
+  delete record.localDate;
 
   // Use lowercase for key to match submit route
-  var newKey = firstname.toLowerCase() + "_" + lastname.toLowerCase() + "_" + month + "-" + day + "-" + year;
+  var newKey = record.firstname.toLowerCase() + "_" + record.lastname.toLowerCase() + "_" + month + "-" + day + "-" + year;
 
-  store.getConfig(hash, function(configuration) {
-    store.get(hash, oldKey, async function(old) {
-      // Same limit as on the page: today, or the saved date if that is later.
-      var saved = calculator.savedCleanDate(old);
-      var latest = saved && saved.isAfter(today) ? saved : today;
-      if (!calculator.isValidCleanDate(year, month, day, latest)) {
-        return res.redirect('/' + hash + '/record/edit/' + encodeURIComponent(oldKey) + '?error=invalid-date');
-      }
+  var configuration = await store.getConfig(hash);
+  var old = await store.get(hash, oldKey);
 
-      var record = req.body;
+  // Same limit as on the page: today, or the saved date if that is later.
+  var saved = calculator.savedCleanDate(old);
+  var latest = saved && saved.isAfter(today) ? saved : today;
+  if (!calculator.isValidCleanDate(year, month, day, latest)) {
+    return res.redirect('/' + hash + '/record/edit/' + encodeURIComponent(oldKey) + '?error=invalid-date');
+  }
 
-      if (emailMode(configuration) === 'off') {
-        // The form had no email field: keep what the record already had.
-        delete record.email;
-        if (old && old.email !== undefined) record.email = old.email;
-      }
+  if (emailMode(configuration) === 'off') {
+    // The form had no email field: keep what the record already had.
+    delete record.email;
+    if (old && old.email !== undefined) record.email = old.email;
+  }
 
-      if (!locationShown(configuration)) {
-        // The form had no "from" field: keep what the record already had.
-        copyTravel(old, record);
-      } else if (from && old && old.from === from && hasCoordinates(old)) {
-        // Same origin: reuse its coordinates, but recompute in case the venue moved.
-        copyTravel(old, record);
-        record.miles = milesTo(record, configuration);
-      } else if (from) {
-        await applyTravel(record, from, configuration, eventUrl(req, hash));
-      }
+  if (!locationShown(configuration)) {
+    // The form had no "from" field: keep what the record already had.
+    copyTravel(old, record);
+  } else if (from && old && old.from === from && hasCoordinates(old)) {
+    // Same origin: reuse its coordinates, but recompute in case the venue moved.
+    copyTravel(old, record);
+    record.miles = milesTo(record, configuration);
+  } else if (from) {
+    await applyTravel(record, from, configuration, eventUrl(req, hash));
+  }
 
-      // Delete old record first, then save with new key
-      store.delete(hash, oldKey, function() {
-        store.save(hash, newKey, record, function() {
-          res.redirect('/' + hash + '/configure');
-        });
-      });
-    });
-  });
+  // Save first, so a failure never loses the record.
+  var err = await store.save(hash, newKey, record);
+  if (err) throw err;
+  if (newKey !== oldKey) {
+    await store.delete(hash, oldKey);
+  }
+  res.redirect('/' + hash + '/configure');
 });
 
 module.exports = router;

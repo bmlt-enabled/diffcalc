@@ -105,7 +105,7 @@ test('without CONFIGURE_PASSWORD nobody can log in', function() {
     var script = "var r = require('./routes/index');" +
         "var layer = r.stack.find(function(l) { return l.route && l.route.path === '/:hash/configure/login' && l.route.methods.post; });" +
         "[{}, { password: '' }, { password: 'undefined' }].forEach(function(body) {" +
-        "layer.route.stack[0].handle({ body: body, params: { hash: 'ev' } }, { cookie: function() { process.exit(3); }, redirect: function() { process.exit(3); }, render: function() {} }); });" +
+        "layer.route.stack[0].handle({ body: body, params: { hash: 'ev' }, get: function() {}, socket: {} }, { cookie: function() { process.exit(3); }, redirect: function() { process.exit(3); }, render: function() {} }); });" +
         "process.exit(0);";
     var env = Object.assign({}, process.env);
     delete env.CONFIGURE_PASSWORD;
@@ -142,4 +142,71 @@ test('impossible years and empty submissions are sent back', async function() {
     for (var form of [attendee({ year: '-5000' }), attendee({ year: '1899' }), {}]) {
         assert.equal((await request('POST', '/ev/submit', form)).headers.location, '/ev?error=invalid-date');
     }
+});
+
+test('ten wrong passwords block that address only, for 15 minutes', async function(t) {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    async function attempt(address, password) {
+        return new Promise(function(resolve, reject) {
+            var body = 'password=' + password;
+            http.request({
+                createConnection: connect, path: '/ev/configure/login', method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': body.length,
+                    'CF-Connecting-IP': address, 'X-Forwarded-For': String(Math.random()) }
+            }, function(res) { res.resume(); res.on('end', function() { resolve(res.statusCode); }); }).on('error', reject).end(body);
+        });
+    }
+    for (var i = 0; i < 10; i++) assert.equal(await attempt('2001:db8:1:2::' + i, 'no'), 200);
+    assert.equal(await attempt('2001:db8:1:2:ffff::1', 'pw'), 429);
+    assert.equal(await attempt('2001:db8:1:3::1', 'pw'), 302);
+    assert.equal(await attempt('192.0.2.1', 'pw'), 302);
+    t.mock.timers.setTime(Date.now() + 15 * 60 * 1000 + 1);
+    assert.equal(await attempt('2001:db8:1:2::1', 'pw'), 302);
+});
+
+test('a name with a percent sign can be edited', async function() {
+    var cookie = (await login()).split(';')[0];
+    for (var name of ['100%', 'a%20b']) {
+        await request('POST', '/ev/submit', attendee({ firstname: name }));
+        var url = '/ev/record/edit/' + encodeURIComponent(name + '_g_1-2-2010');
+        assert.equal((await request('GET', url, null, cookie)).status, 200);
+        assert.equal((await request('POST', url, attendee({ firstname: name, email: 'new@example.test' }), cookie)).status, 302);
+        assert.equal((await store.get('ev', name + '_g_1-2-2010')).email, 'new@example.test');
+    }
+});
+
+test('scripts in an event message are blocked by the page policy', async function() {
+    var page = await request('GET', '/ev');
+    assert.match(page.headers['content-security-policy'], /script-src 'self';/);
+    for (var url of ['/ev', '/ev/total', '/ev/qr']) {
+        var body = (await request('GET', url)).body;
+        assert.doesNotMatch(body, /javascript:|<script(?! src="\/javascripts\/)/);
+    }
+});
+
+test('a database failure gives an error page and keeps the record and the server', async function(t) {
+    var cookie = (await login()).split(';')[0];
+    await request('POST', '/ev/submit', attendee({ firstname: 'Keep' }));
+    var logged = t.mock.method(console, 'error', function() {});
+    var broken = ['getConfig', 'get', 'getAll', 'export', 'delete', 'saveConfig'].map(function(method) {
+        return t.mock.method(store, method, async function() { throw new Error('secret database detail'); });
+    });
+    for (var call of [
+        ['GET', '/ev'], ['POST', '/ev/submit', attendee({ firstname: 'Z' })], ['GET', '/ev/total'], ['GET', '/ev/qr'],
+        ['GET', '/ev/export'], ['GET', '/ev/configure'], ['POST', '/ev/configure/save', { title: 'x' }],
+        ['POST', '/ev/record/delete', { key: 'k' }], ['GET', '/ev/record/edit/k'], ['POST', '/ev/record/edit/k', attendee()]
+    ]) {
+        var res = await request(call[0], call[1], call[2], cookie);
+        assert.equal(res.status, 500, call.join(' '));
+        assert.doesNotMatch(res.body, /secret database detail/);
+    }
+    assert.ok(logged.mock.callCount() >= 10);
+    broken.forEach(function(mock) { mock.mock.restore(); });
+
+    var save = t.mock.method(store, 'save', async function() { return new Error('disk full'); });
+    var edit = await request('POST', '/ev/record/edit/keep_g_1-2-2010', attendee({ firstname: 'Moved' }), cookie);
+    assert.equal(edit.status, 500);
+    save.mock.restore();
+    assert.ok(await store.get('ev', 'keep_g_1-2-2010'));
+    assert.equal((await request('GET', '/ev')).status, 200);
 });
