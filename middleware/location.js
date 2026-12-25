@@ -25,19 +25,21 @@ function countryFromAddress(address) {
     return countries.find(last);
 }
 
+// The first address component of this type, or null.
+function findComponent(result, type) {
+    var components = result && Array.isArray(result.address_components) ? result.address_components : [];
+    return components.find(function(component) {
+        return component && Array.isArray(component.types) && component.types.indexOf(type) !== -1;
+    }) || null;
+}
+
 // Country from one Google geocoding result: the "country" address component,
 // else the end of the formatted address. '' if it isn't a country we list.
 function countryFromResult(result) {
     if (!result) return '';
-    var components = Array.isArray(result.address_components) ? result.address_components : [];
-    for (var i = 0; i < components.length; i++) {
-        var component = components[i];
-        if (component && Array.isArray(component.types) && component.types.indexOf('country') !== -1) {
-            var name = countries.find(component.long_name) || countries.find(component.short_name);
-            if (name) return name;
-        }
-    }
-    return countryFromAddress(result.formatted_address);
+    var component = findComponent(result, 'country');
+    return (component && (countries.find(component.long_name) || countries.find(component.short_name))) ||
+        countryFromAddress(result.formatted_address);
 }
 
 // State / province code from a formatted address: the part before the country,
@@ -57,15 +59,9 @@ function stateFromAddress(address) {
 function stateFromResult(result) {
     if (!result) return '';
     var country = countryFromResult(result);
-    var components = Array.isArray(result.address_components) ? result.address_components : [];
-    for (var i = 0; i < components.length; i++) {
-        var component = components[i];
-        if (component && Array.isArray(component.types) && component.types.indexOf('administrative_area_level_1') !== -1) {
-            var code = states.find(country, component.short_name) || states.find(country, component.long_name);
-            if (code) return code;
-        }
-    }
-    return stateFromAddress(result.formatted_address);
+    var component = findComponent(result, 'administrative_area_level_1');
+    return (component && (states.find(country, component.short_name) || states.find(country, component.long_name))) ||
+        stateFromAddress(result.formatted_address);
 }
 
 // What Google calls a town differs by country: most have a "locality", the UK
@@ -73,14 +69,6 @@ function stateFromResult(result) {
 // levels are neighbourhoods, too precise for the map) and some townships only
 // an "administrative_area_level_3".
 var CITY_TYPES = ['locality', 'postal_town', 'sublocality_level_1', 'administrative_area_level_3'];
-
-// The first address component of this type, or null.
-function findComponent(result, type) {
-    var components = result && Array.isArray(result.address_components) ? result.address_components : [];
-    return components.find(function(component) {
-        return component && Array.isArray(component.types) && component.types.indexOf(type) !== -1;
-    }) || null;
-}
 
 function longName(component) {
     return clean(component && (component.long_name || component.short_name));

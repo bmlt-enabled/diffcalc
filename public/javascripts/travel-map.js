@@ -53,8 +53,7 @@
             return;
         }
 
-        // Every dot, labelled or not: a tap on one without a label must not
-        // fall through to its neighbour's.
+        // Every dot, labelled or not.
         var dots = Array.from(frame.querySelectorAll('.travel-map__dot'));
         var shown = null;  // the dot whose tooltip is up
         var pinned = null; // the tapped or focused dot, which outlasts a hover
@@ -117,10 +116,15 @@
             }
         });
 
+        // The dot under the tap, else the closest one within reach. A dot
+        // without a label shows nothing, never its neighbour's place.
         frame.addEventListener('click', function(event) {
-            var origin = frame.getBoundingClientRect();
-            var i = nearest(dots.map(circle), event.clientX - origin.left, event.clientY - origin.top, TAP_REACH);
-            pin(placeAt(event.target) || placeAt(dots[i]));
+            var hit = event.target;
+            if (!hit.closest('.travel-map__mark')) {
+                var origin = frame.getBoundingClientRect();
+                hit = dots[nearest(dots.map(circle), event.clientX - origin.left, event.clientY - origin.top, TAP_REACH)];
+            }
+            pin(placeAt(hit) || null);
         });
 
         // Not click: iOS doesn't send it for taps on plain page background.
