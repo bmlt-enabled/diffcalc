@@ -124,9 +124,21 @@ async function initializeDatabase() {
 
 // Initialize on module load. Every query waits for this so the first
 // request after a deploy never races the venue column migration.
-var ready = initializeDatabase().catch(function(err) {
-    console.log("Database initialization error: " + err);
-});
+// If it fails (database down at startup), the next query tries again.
+var initialized = null;
+
+function ready() {
+    if (!initialized) {
+        initialized = initializeDatabase();
+        initialized.catch(function(err) {
+            console.error("Database initialization error: " + err);
+            initialized = null;
+        });
+    }
+    return initialized;
+}
+
+ready().catch(function() {}); // already logged
 
 var FIELD_MODES = ['off', 'optional', 'required'];
 
@@ -171,7 +183,7 @@ module.exports = {
     // { label, address, country, state, lat, lon }. Leave an optional key undefined
     // to keep what is stored.
     'saveConfig': async function(hash, config, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         // Column names come only from this fixed list, never from input.
@@ -209,7 +221,7 @@ module.exports = {
     },
 
     'getConfig': async function(hash, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         var result = await db.execute({
@@ -224,12 +236,11 @@ module.exports = {
 
     // Submission methods
     'save': async function(hash, key, value, callback) {
-        await ready;
-        var db = getClient();
-
         // Never reject: an unhandled rejection here used to crash the server.
-        // Callers get the error through the callback instead.
+        // Callers get the error as the result instead.
         try {
+            await ready();
+            var db = getClient();
             await db.execute({
                 sql: `INSERT OR REPLACE INTO submissions (hash, key, value) VALUES (?, ?, ?)`,
                 args: [hash, key, JSON.stringify(value)]
@@ -245,7 +256,7 @@ module.exports = {
     },
 
     'getAll': async function(hash, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         var result = await db.execute({
@@ -262,7 +273,7 @@ module.exports = {
     },
 
     'export': async function(hash, callback) {
-        await ready;
+        await ready();
         var db = getClient();
         var exportText = "";
 
@@ -284,7 +295,7 @@ module.exports = {
     },
 
     'get': async function(hash, key, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         var result = await db.execute({
@@ -296,7 +307,7 @@ module.exports = {
     },
 
     'delete': async function(hash, key, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         var result = await db.execute({

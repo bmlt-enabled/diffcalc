@@ -210,3 +210,31 @@ test('a database failure gives an error page and keeps the record and the server
     assert.ok(await store.get('ev', 'keep_g_1-2-2010'));
     assert.equal((await request('GET', '/ev')).status, 200);
 });
+
+test('an edit never replaces another record or brings back a deleted one', async function() {
+    var cookie = (await login()).split(';')[0];
+    await request('POST', '/ev/submit', attendee({ firstname: 'One', email: 'one@example.test' }));
+    await request('POST', '/ev/submit', attendee({ firstname: 'Two', email: 'two@example.test' }));
+    var res = await request('POST', '/ev/record/edit/one_g_1-2-2010', attendee({ firstname: 'Two', email: 'one@example.test' }), cookie);
+    assert.equal(res.headers.location, '/ev/record/edit/one_g_1-2-2010?error=duplicate');
+    assert.match((await request('GET', res.headers.location, null, cookie)).body, /Nothing was changed/);
+    assert.equal((await store.get('ev', 'two_g_1-2-2010')).email, 'two@example.test');
+    assert.equal((await store.get('ev', 'one_g_1-2-2010')).email, 'one@example.test');
+
+    res = await request('POST', '/ev/record/edit/gone_g_1-2-2010', attendee({ firstname: 'Gone' }), cookie);
+    assert.equal(res.headers.location, '/ev/configure');
+    assert.equal(await store.get('ev', 'gone_g_1-2-2010'), null);
+});
+
+test('a database that is down at startup is set up once it is back', function() {
+    var late = path.join(dir, 'late');
+    var script = "var fs = require('fs'), store = require('./middleware/store');" +
+        "(async function() {" +
+        "var err = await store.save('ev', 'k', {}); if (!err) process.exit(3);" +
+        "await store.getConfig('ev').then(function() { process.exit(4); }, function() {});" +
+        "fs.mkdirSync(process.env.LATE); if (await store.getConfig('ev') !== null) process.exit(5);" +
+        "process.exit(0); })().catch(function(e) { console.error(e); process.exit(6); });";
+    var env = Object.assign({}, process.env, { LATE: late, TURSO_DATABASE_URL: 'file:' + path.join(late, 'x.db') });
+    var run = spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: env });
+    assert.equal(run.status, 0, String(run.stderr));
+});

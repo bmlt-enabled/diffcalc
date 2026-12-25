@@ -20,8 +20,9 @@ npm test
 | `COOKIE_SECRET` | Long random key that signs the login cookie. If it is unset, a new key is made at each start and organisers have to log in again. |
 
 Ten wrong passwords from one address block logins from it for 15 minutes.
-Addresses come from Cloudflare's `CF-Connecting-IP` header, which Render's
-proxy passes on. Behind another proxy, make sure visitors can't set it.
+Addresses come from Cloudflare's `CF-Connecting-IP` header, or from the
+connection when it is missing. Behind another proxy, make sure visitors can't
+set that header.
 
 HTML is allowed in an event's message, but scripts in it don't run.
 

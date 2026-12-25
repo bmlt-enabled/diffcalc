@@ -422,6 +422,10 @@ router.post("/:hash/record/edit/:key", requireAuth, async function(req, res) {
 
   var configuration = await store.getConfig(hash);
   var old = await store.get(hash, oldKey);
+  if (!old) {
+    // Deleted or renamed since the page was opened.
+    return res.redirect('/' + hash + '/configure');
+  }
 
   // Same limit as on the page: today, or the saved date if that is later.
   var saved = calculator.savedCleanDate(old);
@@ -430,16 +434,21 @@ router.post("/:hash/record/edit/:key", requireAuth, async function(req, res) {
     return res.redirect('/' + hash + '/record/edit/' + encodeURIComponent(oldKey) + '?error=invalid-date');
   }
 
+  // Saving would replace the other person's record.
+  if (newKey !== oldKey && await store.get(hash, newKey)) {
+    return res.redirect('/' + hash + '/record/edit/' + encodeURIComponent(oldKey) + '?error=duplicate');
+  }
+
   if (emailMode(configuration) === 'off') {
     // The form had no email field: keep what the record already had.
     delete record.email;
-    if (old && old.email !== undefined) record.email = old.email;
+    if (old.email !== undefined) record.email = old.email;
   }
 
   if (!locationShown(configuration)) {
     // The form had no "from" field: keep what the record already had.
     copyTravel(old, record);
-  } else if (from && old && old.from === from && hasCoordinates(old)) {
+  } else if (from && old.from === from && hasCoordinates(old)) {
     // Same origin: reuse its coordinates, but recompute in case the venue moved.
     copyTravel(old, record);
     record.miles = milesTo(record, configuration);
