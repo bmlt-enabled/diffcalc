@@ -143,7 +143,8 @@ var self = {
             var calculated = self.calculate(val.year, val.month, val.day);
 
             if (calculated === null) {
-                console.warn("Skipping record with invalid or future clean date: " + key);
+                // No name or date here: logs are not the place for them.
+                console.warn("Skipping a record with an invalid or future clean date");
                 return;
             }
 

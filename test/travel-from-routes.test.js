@@ -126,6 +126,12 @@ function getRecord(hash, key) {
     return new Promise(function(resolve) { store.get(hash, key, resolve); });
 }
 
+// The organiser's edit address for a record.
+async function editUrl(hash, key) {
+    var row = (await store.list(hash)).find(function(item) { return item.key === key; });
+    return '/' + hash + '/record/edit/' + row.id;
+}
+
 function attendee(name, place) {
     return Object.assign({ firstname: name, lastname: 'G', month: '1', day: '2', year: '2010' }, place);
 }
@@ -330,7 +336,7 @@ test('a posted "from" is ignored: only the split fields count', async function()
 test('the edit page still shows a record\'s combined "from"', async function() {
     var login = await request('POST', '/combined/configure/login', { password: 'pw' });
     var cookie = login.headers['set-cookie'].map(function(c) { return c.split(';')[0]; }).join('; ');
-    var page = await request('GET', '/combined/record/edit/' + encodeURIComponent(keyFor('Ann')), null, cookie);
+    var page = await request('GET', await editUrl('combined', keyFor('Ann')), null, cookie);
     assert.equal(page.status, 200);
     assert.match(page.body, /name="from"[^>]*value="Elmwood Park, NJ, United States"/);
 });
