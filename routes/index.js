@@ -1,3 +1,4 @@
+var crypto = require('crypto');
 var express = require('express');
 var store = require('../middleware/store');
 var calculator = require('../middleware/calculator');
@@ -8,6 +9,15 @@ var countries = require('../middleware/countries');
 var states = require('../middleware/states');
 var travelMap = require('../middleware/travel-map');
 var router = express.Router();
+
+// Event addresses are put into redirects ('/' + hash). A slash or backslash
+// (sent as %2F or %5C) would turn those into links to another site.
+router.param('hash', function(req, res, next, hash) {
+  if (hash.length > 100 || /[\/\\\x00-\x1f\x7f]/.test(hash)) {
+    return res.status(404).send('No one lives here yet!');
+  }
+  next();
+});
 
 // ---------- Distance traveled (BMLT Geo API) ----------
 
@@ -101,10 +111,26 @@ async function recalculateMiles(hash, configuration) {
 
 // Password for configure page (from environment variable)
 var CONFIGURE_PASSWORD = process.env.CONFIGURE_PASSWORD;
+if (!CONFIGURE_PASSWORD) {
+  console.warn('CONFIGURE_PASSWORD is not set: organiser login is disabled');
+}
+
+var LOGIN_MS = 24 * 60 * 60 * 1000;
+
+function sha256(text) {
+  return crypto.createHash('sha256').update(text).digest();
+}
+
+// Never true when no password is configured.
+function passwordMatches(password) {
+  return !!CONFIGURE_PASSWORD && typeof password === 'string' &&
+    crypto.timingSafeEqual(sha256(password), sha256(CONFIGURE_PASSWORD));
+}
 
 // Middleware to check if user is authenticated for configure routes
 function requireAuth(req, res, next) {
-  if (req.signedCookies.configureAuth === 'authenticated') {
+  // The signed value is the time the login ends.
+  if (Number(req.signedCookies.configureAuth) > Date.now()) {
     next();
   } else {
     res.redirect('/' + req.params.hash + '/configure/login');
@@ -139,6 +165,11 @@ router.post("/:hash/submit", function(req, res, next) {
   var lastname = req.body["lastname"].trim();
   var allFields = req.body;
 
+  // The form's own limits are lower or equal; this stops oversized records.
+  if (firstname.length > 50 || lastname.length > 50 || String(allFields.email || '').length > 254) {
+    return res.status(400).send('Bad request');
+  }
+
   // Update allFields with trimmed values
   allFields.firstname = firstname;
   allFields.lastname = lastname;
@@ -165,6 +196,9 @@ router.post("/:hash/submit", function(req, res, next) {
   var key = firstname.toLowerCase() + "_" + lastname.toLowerCase() + "_" + month + "-" + day + "-" + year;
 
   store.getConfig(hash, function(configuration) {
+    if (!configuration) {
+      return res.status(404).send('No one lives here yet!');
+    }
     var askEmail = emailMode(configuration);
     var askLocation = locationShown(configuration);
     var email = typeof req.body.email === 'string' ? req.body.email.trim() : '';
@@ -230,7 +264,7 @@ router.get("/:hash/total", function(req, res, next) {
   });
 });
 
-router.get("/:hash/export", function(req, res, next) {
+router.get("/:hash/export", requireAuth, function(req, res, next) {
   store.export(req.params.hash, function(results) {
     if (results != null) {
       res.writeHead(200, {
@@ -272,8 +306,14 @@ router.get("/:hash/configure/login", function(req, res, next) {
 });
 
 router.post("/:hash/configure/login", function(req, res, next) {
-  if (req.body.password === CONFIGURE_PASSWORD) {
-    res.cookie('configureAuth', 'authenticated', { signed: true, httpOnly: true, maxAge: 24 * 60 * 60 * 1000 });
+  if (passwordMatches(req.body.password)) {
+    res.cookie('configureAuth', String(Date.now() + LOGIN_MS), {
+      signed: true,
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: LOGIN_MS
+    });
     res.redirect('/' + req.params.hash + '/configure');
   } else {
     res.render('configure-login', { hash: req.params.hash, error: 'Invalid password' });
@@ -369,7 +409,7 @@ router.post("/:hash/configure/save", requireAuth, function(req, res, next) {
 });
 
 router.post("/:hash/record/delete", requireAuth, function(req, res, next) {
-  var key = req.body.key;
+  var key = req.body.key || '';
   store.delete(req.params.hash, key, function(result) {
     res.redirect('/' + req.params.hash + '/configure');
   });

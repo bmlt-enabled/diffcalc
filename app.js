@@ -1,3 +1,4 @@
+var crypto = require('crypto');
 var express = require('express');
 var path = require('path');
 var favicon = require('serve-favicon');
@@ -17,9 +18,21 @@ app.set('view engine', 'ejs');
 // uncomment after placing your favicon in /public
 // app.use(favicon(path.join(__dirname, 'public', 'favicon.ico')));
 app.use(logger('dev'));
-app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: false }));
-app.use(cookieParser('diffcalc-secret-key'));
+// Every form field is sent once, as text. A repeated field would arrive as an
+// array, which the routes and the database don't expect.
+app.use(function(req, res, next) {
+  var body = req.body || {};
+  var valid = Object.keys(body).every(function(field) { return typeof body[field] === 'string'; });
+  if (!valid) {
+    return res.status(400).send('Bad request');
+  }
+  req.body = body;
+  next();
+});
+// Signs the organiser login cookie. Without COOKIE_SECRET a random key is used,
+// so organisers have to sign in again after every restart.
+app.use(cookieParser(process.env.COOKIE_SECRET || crypto.randomBytes(32).toString('hex')));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Homepage

@@ -12,6 +12,13 @@ npm start
 npm test
 ```
 
+### Organiser login
+
+| Variable | Meaning |
+|---|---|
+| `CONFIGURE_PASSWORD` | Password for every event's configure page. Use a long random one. If it is unset, nobody can log in. |
+| `COOKIE_SECRET` | Long random key that signs the login cookie. If it is unset, a new key is made at each start and organisers have to log in again. |
+
 ### Distance traveled (optional)
 
 Attendees can say where they traveled from, and diffcalc shows the
