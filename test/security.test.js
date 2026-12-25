@@ -128,3 +128,18 @@ test('repeated, missing and oversized fields don\'t reach the database', async f
     assert.equal((await request('POST', '/ev/submit', attendee({ firstname: 'A'.repeat(51) }))).status, 400);
     assert.equal((await request('POST', '/no-such-event/submit', attendee())).status, 404);
 });
+
+test('only known fields are stored, and one date has one spelling', async function() {
+    var junk = 'x'.repeat(20000);
+    await request('POST', '/ev/submit', attendee({ firstname: 'Bea', month: ' '.repeat(20000) + '01', junk: junk, _key: 'k', miles: '9' }));
+    var record = await new Promise(function(resolve) { store.get('ev', 'bea_g_1-2-2010', resolve); });
+    assert.deepEqual(record, { firstname: 'Bea', lastname: 'G', day: '2', month: '1', year: '2010', email: 'ann@example.test' });
+    var again = await request('POST', '/ev/submit', attendee({ firstname: 'Bea' }));
+    assert.equal(again.headers.location, '/ev?error=duplicate');
+});
+
+test('impossible years and empty submissions are sent back', async function() {
+    for (var form of [attendee({ year: '-5000' }), attendee({ year: '1899' }), {}]) {
+        assert.equal((await request('POST', '/ev/submit', form)).headers.location, '/ev?error=invalid-date');
+    }
+});

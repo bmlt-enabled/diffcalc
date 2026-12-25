@@ -157,38 +157,30 @@ router.get('/:hash', function(req, res, next) {
 });
 
 router.post("/:hash/submit", function(req, res, next) {
-  // get the data
-  var day = req.body["day"];
-  var month = req.body["month"];
-  var year = req.body["year"];
-  var firstname = req.body["firstname"].trim();
-  var lastname = req.body["lastname"].trim();
-  var allFields = req.body;
+  // Plain numbers, so "01" and " 1" are the same date as "1".
+  var day = String(Number(req.body.day));
+  var month = String(Number(req.body.month));
+  var year = String(Number(req.body.year));
+  var firstname = (req.body.firstname || '').trim();
+  var lastname = (req.body.lastname || '').trim();
+  var postedEmail = (req.body.email || '').trim();
 
   // The form's own limits are lower or equal; this stops oversized records.
-  if (firstname.length > 50 || lastname.length > 50 || String(allFields.email || '').length > 254) {
+  if (firstname.length > 50 || lastname.length > 50 || postedEmail.length > 254) {
     return res.status(400).send('Bad request');
   }
 
-  // Update allFields with trimmed values
-  allFields.firstname = firstname;
-  allFields.lastname = lastname;
-  // Travel fields are derived server-side; never trust posted values.
-  clearTravel(allFields);
-  // City, State / Province and Country are stored only as the combined "from".
-  var postedPlace = {};
-  travelFrom.POSTED_FIELDS.forEach(function(field) {
-    postedPlace[field] = allFields[field];
-    delete allFields[field];
-  });
+  // Only these are stored, plus the travel fields the server derives below.
+  // Anything else that was posted is ignored.
+  var allFields = { firstname: firstname, lastname: lastname, day: day, month: month, year: year };
+  var postedPlace = req.body;
 
   // The visitor's own date, only used to know their "today". Never stored.
-  var today = calculator.today(allFields.localDate);
-  delete allFields.localDate;
+  var today = calculator.today(req.body.localDate);
 
   var hash = req.params.hash;
 
-  if (!calculator.isValidCleanDate(year, month, day, today)) {
+  if (Number(year) < 1900 || !calculator.isValidCleanDate(year, month, day, today)) {
     return res.redirect('/' + hash + '?error=invalid-date');
   }
 
@@ -201,16 +193,13 @@ router.post("/:hash/submit", function(req, res, next) {
     }
     var askEmail = emailMode(configuration);
     var askLocation = locationShown(configuration);
-    var email = typeof req.body.email === 'string' ? req.body.email.trim() : '';
 
-    if (askEmail === 'off') {
-      delete allFields.email;
-    } else {
-      allFields.email = email;
+    if (askEmail !== 'off') {
+      allFields.email = postedEmail;
     }
 
     // The browser enforces these too; check again in case it didn't.
-    if (askEmail === 'required' && !email) {
+    if (askEmail === 'required' && !postedEmail) {
       return res.redirect('/' + hash + '?error=email-required');
     }
     var from = '';
