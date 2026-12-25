@@ -128,7 +128,7 @@
                                     <% } %>
                                     <td>
                                         <div class="table-actions">
-                                            <a href="/<%=hash%>/record/edit/<%= encodeURIComponent(record._key) %>" class="button button--secondary button--small">Edit</a>
+                                            <a href="/<%=hash%>/record/edit/<%= record._id %>" class="button button--secondary button--small">Edit</a>
                                             <form method="post" action="/<%=hash%>/record/delete" data-confirm="Are you sure you want to delete this record for <%= record.firstname %> <%= record.lastname %>?">
                                                 <input type="hidden" name="key" value="<%= record._key %>">
                                                 <button type="submit" class="button--danger button--small">Delete</button>

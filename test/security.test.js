@@ -59,6 +59,12 @@ async function login() {
     return res.headers['set-cookie'][0];
 }
 
+// The organiser's edit address for a record.
+async function editUrl(hash, key) {
+    var row = (await store.list(hash)).find(function(item) { return item.key === key; });
+    return '/' + hash + '/record/edit/' + row.id;
+}
+
 function attendee(fields) {
     return Object.assign({ firstname: 'Ann', lastname: 'G', month: '1', day: '2', year: '2010', email: 'ann@example.test' }, fields);
 }
@@ -168,7 +174,7 @@ test('a name with a percent sign can be edited', async function() {
     var cookie = (await login()).split(';')[0];
     for (var name of ['100%', 'a%20b']) {
         await request('POST', '/ev/submit', attendee({ firstname: name }));
-        var url = '/ev/record/edit/' + encodeURIComponent(name + '_g_1-2-2010');
+        var url = await editUrl('ev', name + '_g_1-2-2010');
         assert.equal((await request('GET', url, null, cookie)).status, 200);
         assert.equal((await request('POST', url, attendee({ firstname: name, email: 'new@example.test' }), cookie)).status, 302);
         assert.equal((await store.get('ev', name + '_g_1-2-2010')).email, 'new@example.test');
@@ -188,13 +194,13 @@ test('a database failure gives an error page and keeps the record and the server
     var cookie = (await login()).split(';')[0];
     await request('POST', '/ev/submit', attendee({ firstname: 'Keep' }));
     var logged = t.mock.method(console, 'error', function() {});
-    var broken = ['getConfig', 'get', 'getAll', 'export', 'delete', 'saveConfig'].map(function(method) {
+    var broken = ['getConfig', 'get', 'getAll', 'list', 'getById', 'export', 'delete', 'saveConfig'].map(function(method) {
         return t.mock.method(store, method, async function() { throw new Error('secret database detail'); });
     });
     for (var call of [
         ['GET', '/ev'], ['POST', '/ev/submit', attendee({ firstname: 'Z' })], ['GET', '/ev/total'], ['GET', '/ev/qr'],
         ['GET', '/ev/export'], ['GET', '/ev/configure'], ['POST', '/ev/configure/save', { title: 'x' }],
-        ['POST', '/ev/record/delete', { key: 'k' }], ['GET', '/ev/record/edit/k'], ['POST', '/ev/record/edit/k', attendee()]
+        ['POST', '/ev/record/delete', { key: 'k' }], ['GET', '/ev/record/edit/1'], ['POST', '/ev/record/edit/1', attendee()]
     ]) {
         var res = await request(call[0], call[1], call[2], cookie);
         assert.equal(res.status, 500, call.join(' '));
@@ -204,7 +210,7 @@ test('a database failure gives an error page and keeps the record and the server
     broken.forEach(function(mock) { mock.mock.restore(); });
 
     var save = t.mock.method(store, 'save', async function() { return new Error('disk full'); });
-    var edit = await request('POST', '/ev/record/edit/keep_g_1-2-2010', attendee({ firstname: 'Moved' }), cookie);
+    var edit = await request('POST', await editUrl('ev', 'keep_g_1-2-2010'), attendee({ firstname: 'Moved' }), cookie);
     assert.equal(edit.status, 500);
     save.mock.restore();
     assert.ok(await store.get('ev', 'keep_g_1-2-2010'));
@@ -215,13 +221,14 @@ test('an edit never replaces another record or brings back a deleted one', async
     var cookie = (await login()).split(';')[0];
     await request('POST', '/ev/submit', attendee({ firstname: 'One', email: 'one@example.test' }));
     await request('POST', '/ev/submit', attendee({ firstname: 'Two', email: 'two@example.test' }));
-    var res = await request('POST', '/ev/record/edit/one_g_1-2-2010', attendee({ firstname: 'Two', email: 'one@example.test' }), cookie);
-    assert.equal(res.headers.location, '/ev/record/edit/one_g_1-2-2010?error=duplicate');
+    var one = await editUrl('ev', 'one_g_1-2-2010');
+    var res = await request('POST', one, attendee({ firstname: 'Two', email: 'one@example.test' }), cookie);
+    assert.equal(res.headers.location, one + '?error=duplicate');
     assert.match((await request('GET', res.headers.location, null, cookie)).body, /Nothing was changed/);
     assert.equal((await store.get('ev', 'two_g_1-2-2010')).email, 'two@example.test');
     assert.equal((await store.get('ev', 'one_g_1-2-2010')).email, 'one@example.test');
 
-    res = await request('POST', '/ev/record/edit/gone_g_1-2-2010', attendee({ firstname: 'Gone' }), cookie);
+    res = await request('POST', '/ev/record/edit/999999', attendee({ firstname: 'Gone' }), cookie);
     assert.equal(res.headers.location, '/ev/configure');
     assert.equal(await store.get('ev', 'gone_g_1-2-2010'), null);
 });
@@ -237,4 +244,49 @@ test('a database that is down at startup is set up once it is back', function() 
     var env = Object.assign({}, process.env, { LATE: late, TURSO_DATABASE_URL: 'file:' + path.join(late, 'x.db') });
     var run = spawnSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: env });
     assert.equal(run.status, 0, String(run.stderr));
+});
+
+test('names and clean dates stay out of addresses and logs', async function(t) {
+    var written = [];
+    // Passed on, because the test runner reports through stdout too.
+    var write = process.stdout.write;
+    t.mock.method(process.stdout, 'write', function(text) {
+        if (typeof text === 'string') written.push(text);
+        return write.apply(process.stdout, arguments);
+    });
+    ['log', 'warn', 'error'].forEach(function(method) {
+        t.mock.method(console, method, function() { written.push(Array.from(arguments).join(' ')); });
+    });
+    await store.saveConfig('private', { title: 'E', message: '' });
+    await request('POST', '/private/submit', attendee({ firstname: 'Zebulon', year: '1987' }));
+    await store.save('private', 'zebulon_x_2-31-1987', attendee({ firstname: 'Zebulon', lastname: 'X', month: '2', day: '31', year: '1987' }));
+    var cookie = (await login()).split(';')[0];
+    var list = await request('GET', '/private/configure', null, cookie);
+    var links = list.body.match(/href="[^"]*"/g).concat(list.body.match(/action="[^"]*"/g));
+    var url = await editUrl('private', 'zebulon_g_1-2-1987');
+    assert.ok(links.indexOf('href="' + url + '"') !== -1);
+    var page = await request('GET', url, null, cookie);
+    links = links.concat(page.body.match(/action="[^"]*"/g));
+    var bad = await request('POST', url, attendee({ firstname: 'Zebulon', month: '2', day: '31' }), cookie);
+    links.push(bad.headers.location);
+    // Saving without a change of name keeps the address valid.
+    await request('POST', url, attendee({ firstname: 'Zebulon', year: '1987', email: 'z@example.test' }), cookie);
+    assert.equal(await editUrl('private', 'zebulon_g_1-2-1987'), url);
+    await request('POST', '/private/record/delete', { key: 'zebulon_g_1-2-1987' }, cookie);
+    await request('GET', '/private/total');
+    t.mock.restoreAll();
+
+    assert.ok(written.join('\n').includes('Skipping a record'));
+    assert.ok(written.join('\n').includes(url));
+    assert.doesNotMatch(written.join('\n'), /zebulon|1987/i);
+    assert.doesNotMatch(links.join('\n'), /zebulon|1987/i);
+});
+
+test('an edit address only works for its own event', async function() {
+    var cookie = (await login()).split(';')[0];
+    await request('POST', '/ev/submit', attendee({ firstname: 'Own' }));
+    var id = (await editUrl('ev', 'own_g_1-2-2010')).split('/').pop();
+    for (var url of ['/private/record/edit/' + id, '/ev/record/edit/own_g_1-2-2010', '/ev/record/edit/1e3', '/ev/record/edit/0']) {
+        assert.match((await request('GET', url, null, cookie)).headers.location, /\/configure$/);
+    }
 });

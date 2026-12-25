@@ -309,11 +309,9 @@ router.get("/:hash/configure/logout", function(req, res, next) {
 });
 
 async function renderConfigure(req, res, configuration, venueError) {
-  var results = await store.getAll(req.params.hash);
-  var records = Object.keys(results).map(function(key) {
-    var record = JSON.parse(results[key]);
-    record._key = key;
-    return record;
+  var rows = await store.list(req.params.hash);
+  var records = rows.map(function(row) {
+    return Object.assign(row.record, { _id: row.id, _key: row.key });
   });
 
   res.render('configure', {
@@ -380,15 +378,13 @@ router.post("/:hash/record/delete", requireAuth, async function(req, res) {
   res.redirect('/' + req.params.hash + '/configure');
 });
 
-// Express has already decoded :key. Decoding it again broke names with a "%".
-router.get("/:hash/record/edit/:key", requireAuth, async function(req, res) {
-  var key = req.params.key;
+router.get("/:hash/record/edit/:id", requireAuth, async function(req, res) {
   var configuration = await store.getConfig(req.params.hash);
-  var record = await store.get(req.params.hash, key);
-  if (!record) {
+  var row = await store.getById(req.params.hash, req.params.id);
+  if (!row) {
     return res.redirect('/' + req.params.hash + '/configure');
   }
-  record._key = key;
+  var record = Object.assign(row.record, { _id: row.id });
   var saved = calculator.savedCleanDate(record);
   res.render('edit-record', {
     hash: req.params.hash,
@@ -400,8 +396,7 @@ router.get("/:hash/record/edit/:key", requireAuth, async function(req, res) {
   });
 });
 
-router.post("/:hash/record/edit/:key", requireAuth, async function(req, res) {
-  var oldKey = req.params.key;
+router.post("/:hash/record/edit/:id", requireAuth, async function(req, res) {
   var hash = req.params.hash;
   var record = req.body;
 
@@ -421,22 +416,24 @@ router.post("/:hash/record/edit/:key", requireAuth, async function(req, res) {
   var newKey = record.firstname.toLowerCase() + "_" + record.lastname.toLowerCase() + "_" + month + "-" + day + "-" + year;
 
   var configuration = await store.getConfig(hash);
-  var old = await store.get(hash, oldKey);
-  if (!old) {
+  var row = await store.getById(hash, req.params.id);
+  if (!row) {
     // Deleted or renamed since the page was opened.
     return res.redirect('/' + hash + '/configure');
   }
+  var old = row.record;
+  var oldKey = row.key;
 
   // Same limit as on the page: today, or the saved date if that is later.
   var saved = calculator.savedCleanDate(old);
   var latest = saved && saved.isAfter(today) ? saved : today;
   if (!calculator.isValidCleanDate(year, month, day, latest)) {
-    return res.redirect('/' + hash + '/record/edit/' + encodeURIComponent(oldKey) + '?error=invalid-date');
+    return res.redirect('/' + hash + '/record/edit/' + row.id + '?error=invalid-date');
   }
 
   // Saving would replace the other person's record.
   if (newKey !== oldKey && await store.get(hash, newKey)) {
-    return res.redirect('/' + hash + '/record/edit/' + encodeURIComponent(oldKey) + '?error=duplicate');
+    return res.redirect('/' + hash + '/record/edit/' + row.id + '?error=duplicate');
   }
 
   if (emailMode(configuration) === 'off') {

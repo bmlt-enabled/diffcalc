@@ -22,7 +22,7 @@
             <div class="alert" role="alert">Another record already has this name and clean date. Nothing was changed.</div>
             <% } %>
 
-            <form class="card form" method="post" action="/<%=hash%>/record/edit/<%= encodeURIComponent(record._key) %>">
+            <form class="card form" method="post" action="/<%=hash%>/record/edit/<%= record._id %>">
                 <div class="field">
                     <label for="FirstName">First name</label>
                     <input class="input" type="text" name="firstname" id="FirstName" maxlength="50" required value="<%= record.firstname %>"/>

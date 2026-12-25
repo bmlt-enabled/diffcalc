@@ -60,6 +60,12 @@ function getRecord(hash, key) {
     return new Promise(function(resolve) { store.get(hash, key, resolve); });
 }
 
+// The organiser's edit address for a record.
+async function editUrl(hash, key) {
+    var row = (await store.list(hash)).find(function(item) { return item.key === key; });
+    return '/' + hash + '/record/edit/' + row.id;
+}
+
 function serverAt(t, local) {
     t.mock.timers.enable({ apis: ['Date'], now: new Date(local) });
 }
@@ -126,7 +132,7 @@ test('editing keeps a saved date that is ahead of the organizer, and nothing lat
     await saveConfig('edit', { title: 'E', message: '' });
     await request('POST', '/edit/submit', attendee('2027-1-1', '2027-01-01'));
     var cookie = await login('edit');
-    var url = '/edit/record/edit/ann_g_1-1-2027';
+    var url = await editUrl('edit', 'ann_g_1-1-2027');
 
     var page = await request('GET', url, null, cookie);
     assert.equal(selectedDate(page.body), '2027-1-1');
@@ -147,7 +153,7 @@ test('editing an older record has the same limit as the form', async function(t)
     await saveConfig('old', { title: 'E', message: '' });
     await request('POST', '/old/submit', attendee('2015-6-30'));
     var cookie = await login('old');
-    var url = '/old/record/edit/ann_g_6-30-2015';
+    var url = await editUrl('old', 'ann_g_6-30-2015');
     assert.equal(selectedDate((await request('GET', url, null, cookie)).body), '2015-6-30');
 
     var res = await request('POST', url, attendee('2026-12-22', '2026-12-21'), cookie);

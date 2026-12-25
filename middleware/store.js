@@ -242,7 +242,9 @@ module.exports = {
             await ready();
             var db = getClient();
             await db.execute({
-                sql: `INSERT OR REPLACE INTO submissions (hash, key, value) VALUES (?, ?, ?)`,
+                // Keeps the row's id, which edit links use.
+                sql: `INSERT INTO submissions (hash, key, value) VALUES (?, ?, ?)
+                      ON CONFLICT(hash, key) DO UPDATE SET value = excluded.value`,
                 args: [hash, key, JSON.stringify(value)]
             });
         } catch (err) {
@@ -270,6 +272,33 @@ module.exports = {
         });
 
         return finish(callback, results);
+    },
+
+    // One event's records for the organiser, each { id, key, record }. The key
+    // holds a name and clean date, so links use the id: addresses get logged.
+    'list': async function(hash) {
+        await ready();
+        var result = await getClient().execute({
+            sql: `SELECT id, key, value FROM submissions WHERE hash = ? ORDER BY id`,
+            args: [hash]
+        });
+        return result.rows.map(function(row) {
+            return { id: Number(row.id), key: row.key, record: JSON.parse(row.value) };
+        });
+    },
+
+    // { id, key, record }, or null if this event has no such record.
+    'getById': async function(hash, id) {
+        if (!/^[1-9]\d{0,14}$/.test(id)) {
+            return null;
+        }
+        await ready();
+        var result = await getClient().execute({
+            sql: `SELECT id, key, value FROM submissions WHERE hash = ? AND id = ?`,
+            args: [hash, Number(id)]
+        });
+        var row = result.rows[0];
+        return row ? { id: Number(row.id), key: row.key, record: JSON.parse(row.value) } : null;
     },
 
     'export': async function(hash, callback) {
