@@ -323,3 +323,59 @@ test('the location errors are shown', async function() {
     assert.match(await renderForm({ error: 'location-incomplete' }), /both the city and the state or province/);
     assert.match(await renderForm({ error: 'location-required' }), /city, state or province, and country/);
 });
+
+// ---------- Map label ----------
+
+// A geocoding result from { type: 'Name' } or { type: ['Long', 'Short'] }.
+function result(parts, address) {
+    return {
+        formatted_address: address || '',
+        address_components: Object.keys(parts).map(function(type) {
+            var names = [].concat(parts[type]);
+            return { long_name: names[0], short_name: names[1] || names[0], types: [type, 'political'] };
+        })
+    };
+}
+
+var US = ['United States', 'US'];
+
+test('map label is city, state and country, with the code for listed states', function() {
+    assert.equal(location.labelFromResult(result({
+        locality: 'Asheville', administrative_area_level_2: 'Buncombe County',
+        administrative_area_level_1: ['North Carolina', 'NC'], country: US
+    })), 'Asheville, NC, United States');
+    assert.equal(location.labelFromResult(result({
+        locality: 'Toronto', administrative_area_level_1: ['Ontario', 'ON'], country: ['Canada', 'CA']
+    })), 'Toronto, ON, Canada');
+    assert.equal(location.labelFromResult(result({
+        locality: 'Munich', administrative_area_level_1: ['Bavaria', 'BY'], country: ['Germany', 'DE']
+    })), 'Munich, Bavaria, Germany');
+});
+
+test('map label finds towns that are not a "locality"', function() {
+    assert.equal(location.labelFromResult(result({
+        postal_town: 'Reading', administrative_area_level_1: 'England', country: ['United Kingdom', 'GB']
+    })), 'Reading, England, United Kingdom');
+    assert.equal(location.labelFromResult(result({
+        sublocality: 'Brooklyn', administrative_area_level_1: ['New York', 'NY'], country: US
+    })), 'Brooklyn, NY, United States');
+});
+
+test('map label leaves out missing or repeated parts', function() {
+    assert.equal(location.labelFromResult(result({ administrative_area_level_1: ['Ohio', 'OH'], country: US })), 'OH, United States');
+    assert.equal(location.labelFromResult(result({ locality: 'Suva', country: ['Fiji', 'FJ'] })), 'Suva, Fiji');
+    assert.equal(location.labelFromResult(result({ locality: 'Singapore', country: ['Singapore', 'SG'] })), 'Singapore');
+    assert.equal(location.labelFromResult(result({
+        locality: 'Berlin', administrative_area_level_1: 'Berlin', country: ['Germany', 'DE']
+    })), 'Berlin, Germany');
+    [null, {}, result({}, '1 Main St, Paramus, NJ 07652, USA'), { address_components: [null, {}] }].forEach(function(bad) {
+        assert.equal(location.labelFromResult(bad), '');
+    });
+});
+
+test('map label of a street address has no street or postal code', function() {
+    assert.equal(location.labelFromResult(result({
+        subpremise: '4B', street_number: '255', route: ['Front Street West', 'Front St W'], neighborhood: 'Entertainment District',
+        locality: 'Toronto', administrative_area_level_1: ['Ontario', 'ON'], country: ['Canada', 'CA'], postal_code: 'M5V 2W6'
+    }, '255 Front St W #4B, Toronto, ON M5V 2W6, Canada')), 'Toronto, ON, Canada');
+});

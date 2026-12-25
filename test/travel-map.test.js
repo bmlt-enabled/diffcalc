@@ -16,18 +16,44 @@ function inFrame(map, p) {
     return p.x > 0 && p.x < map.width && p.y > 0 && p.y < map.height;
 }
 
-test('originsFrom groups people by rounded place and keeps nothing else', function() {
+test('originsFrom groups people by rounded place and keeps only their label', function() {
     var origins = travelMap.originsFrom(records([
-        { fromLat: 40.9040, fromLon: -74.1185, from: 'Elmwood Park' },
+        { fromLat: 40.9040, fromLon: -74.1185, from: 'Typed text', fromAddress: '1 Main St, Elmwood Park, NJ 07407, USA', fromLabel: 'Elmwood Park, NJ, United States' },
         { fromLat: 40.9041, fromLon: -74.1186 },
         { fromLat: 39.9526, fromLon: -75.1652 },
         { from: 'Nowhere found' }
     ]));
     assert.deepEqual(origins, [
-        { lat: 40.9, lon: -74.12, count: 2 },
-        { lat: 39.95, lon: -75.17, count: 1 }
+        { lat: 40.9, lon: -74.12, label: 'Elmwood Park, NJ, United States', count: 2 },
+        { lat: 39.95, lon: -75.17, label: '', count: 1 }
     ]);
     assert.deepEqual(travelMap.originsFrom(null), []);
+});
+
+test('a shared dot takes its most common label, ignoring records without one', function() {
+    var here = { fromLat: 40.9040, fromLon: -74.1185 };
+    function labelOf(labels) {
+        var origins = travelMap.originsFrom(records(labels.map(function(label) {
+            return Object.assign({}, here, label ? { fromLabel: label } : {});
+        })));
+        assert.equal(origins.length, 1);
+        assert.equal(origins[0].count, labels.length);
+        return origins[0].label;
+    }
+    assert.equal(labelOf(['A', 'B', 'B']), 'B');
+    assert.equal(labelOf([null, null, null, 'A']), 'A');
+    assert.equal(labelOf(['B', 'A']), 'B', 'first one on a tie');
+    assert.equal(labelOf([null]), '');
+});
+
+test('build keeps each dot\'s label and count together', function() {
+    var map = travelMap.build([
+        { lat: 40.71, lon: -74.01, label: 'New York, NY, United States', count: 1 },
+        { lat: 43.65, lon: -79.38, label: 'Toronto, ON, Canada', count: 3 }
+    ], VENUE);
+    assert.deepEqual(map.dots.map(function(dot) { return [dot.label, dot.count]; }), [
+        ['Toronto, ON, Canada', 3], ['New York, NY, United States', 1]
+    ]);
 });
 
 test('no origins, no map', function() {

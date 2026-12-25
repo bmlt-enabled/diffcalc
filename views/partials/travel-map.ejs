@@ -1,11 +1,12 @@
 <figure class="travel-map rise rise--late">
-    <svg class="travel-map__svg" viewBox="0 0 <%= map.width %> <%= map.height %>" role="img" aria-label="Map of the <%= map.dots.length === 1 ? 'place' : map.dots.length + ' places' %> attendees traveled from, and the event venue">
+    <div class="travel-map__frame" id="travel-map">
+    <svg class="travel-map__svg" viewBox="0 0 <%= map.width %> <%= map.height %>" role="group" aria-label="Map of the <%= map.dots.length === 1 ? 'place' : map.dots.length + ' places' %> attendees traveled from, and the event venue">
         <path class="travel-map__land" fill-rule="evenodd" d="<%= map.land %>"/>
         <path class="travel-map__states" d="<%= map.states %>"/>
         <path class="travel-map__lakes" fill-rule="evenodd" d="<%= map.lakes %>"/>
         <path class="travel-map__borders" d="<%= map.borders %>"/>
         <% map.dots.forEach(function(dot) { %>
-        <g transform="translate(<%= dot.x %> <%= dot.y %>)"><g class="travel-map__mark">
+        <g transform="translate(<%= dot.x %> <%= dot.y %>)"<% if (dot.label) { %> class="travel-map__place" role="img" tabindex="0" aria-label="<%= dot.label %><%= dot.count > 1 ? ' · ' + dot.count + ' people' : '' %>"<% } else { %> aria-hidden="true"<% } %>><g class="travel-map__mark">
             <circle class="travel-map__dot" r="<%= dot.r %>"/>
             <% if (dot.count > 1) { %><text class="travel-map__count" dy="0.35em"><%= dot.count %></text><% } %>
         </g></g>
@@ -14,6 +15,9 @@
             <path class="travel-map__venue" transform="translate(0 <%= -map.venue.lift %>)" fill-rule="evenodd" d="M0 0C-5 -12 -15 -19 -15 -31A15 15 0 0 1 15 -31C15 -19 5 -12 0 0ZM0 -37A6 6 0 0 0 0 -25A6 6 0 0 0 0 -37Z"/>
         </g></g>
     </svg>
+    <%# Filled in by travel-map.js from the dot's own label, which is what screen readers get. %>
+    <div class="travel-map__tip" id="travel-map-tip" aria-hidden="true" hidden></div>
+    </div>
     <figcaption class="travel-map__legend">
         <span><svg class="travel-map__key" viewBox="-12 -12 24 24" aria-hidden="true"><circle class="travel-map__dot" r="9"/></svg>Where we traveled from</span>
         <span><svg class="travel-map__key" viewBox="-24 -48 48 48" aria-hidden="true"><path class="travel-map__venue" fill-rule="evenodd" d="M0 0C-5 -12 -15 -19 -15 -31A15 15 0 0 1 15 -31C15 -19 5 -12 0 0ZM0 -37A6 6 0 0 0 0 -25A6 6 0 0 0 0 -37Z"/></svg>This event</span>

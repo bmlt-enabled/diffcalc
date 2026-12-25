@@ -5,6 +5,7 @@ function plural(n, one, many) { return n === 1 ? one : many; }
 <html lang="en">
 <head>
     <%- include('partials/head', { title: 'Total Time' }) %>
+    <% if (map) { %><script src="/javascripts/travel-map.js" defer></script><% } %>
 </head>
 <body class="page--stage">
     <main class="stage">

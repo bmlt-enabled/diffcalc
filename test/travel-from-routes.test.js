@@ -40,7 +40,12 @@ var realFetch = global.fetch;
 var places = {
     'Elmwood Park, NJ, United States': {
         formatted_address: 'Elmwood Park, NJ 07407, USA',
-        address_components: [{ long_name: 'United States', short_name: 'US', types: ['country', 'political'] }],
+        address_components: [
+            { long_name: 'Elmwood Park', short_name: 'Elmwood Park', types: ['locality', 'political'] },
+            { long_name: 'New Jersey', short_name: 'NJ', types: ['administrative_area_level_1', 'political'] },
+            { long_name: '07407', short_name: '07407', types: ['postal_code'] },
+            { long_name: 'United States', short_name: 'US', types: ['country', 'political'] }
+        ],
         geometry: { location: { lat: 40.9040, lng: -74.1185 } }
     },
     'Garden State Plaza': {
@@ -51,6 +56,9 @@ var places = {
     'Toronto Convention Centre': {
         formatted_address: '255 Front St W, Toronto, ON M5V 2W6, Canada',
         address_components: [
+            { long_name: '255', short_name: '255', types: ['street_number'] },
+            { long_name: 'Front Street West', short_name: 'Front St W', types: ['route'] },
+            { long_name: 'Toronto', short_name: 'Toronto', types: ['locality', 'political'] },
             { long_name: 'Ontario', short_name: 'ON', types: ['administrative_area_level_1', 'political'] },
             { long_name: 'Canada', short_name: 'CA', types: ['country', 'political'] }
         ],
@@ -270,6 +278,7 @@ test('City, State / Province and Country are combined, geocoded and stored as "f
     var record = await getRecord('combined', keyFor('Ann'));
     assert.equal(record.from, 'Elmwood Park, NJ, United States');
     assert.equal(record.fromAddress, 'Elmwood Park, NJ 07407, USA');
+    assert.equal(record.fromLabel, 'Elmwood Park, NJ, United States');
     assert.equal(typeof record.miles, 'number');
     assert.equal(record.fromCity, undefined);
     assert.equal(record.fromState, undefined);
@@ -341,6 +350,28 @@ test('the edit page still shows a record\'s combined "from"', async function() {
     assert.match(page.body, /name="from"[^>]*value="Elmwood Park, NJ, United States"/);
 });
 
+test('editing keeps the map label unless the location changes, and never takes a posted one', async function() {
+    await legacyVenueEvent('relabel', 'optional');
+    await request('POST', '/relabel/submit', attendee('Ann', {
+        fromCity: 'Elmwood Park', fromState: 'NJ', fromCountry: 'United States', fromLabel: 'Forged'
+    }));
+    var login = await request('POST', '/relabel/configure/login', { password: 'pw' });
+    var cookie = login.headers['set-cookie'].map(function(c) { return c.split(';')[0]; }).join('; ');
+    var url = await editUrl('relabel', keyFor('Ann'));
+
+    async function labelAfterEdit(from) {
+        var res = await request('POST', url, attendee('Ann', { from: from, fromLabel: 'Forged' }), cookie);
+        assert.equal(res.headers.location, '/relabel/configure');
+        return (await getRecord('relabel', keyFor('Ann'))).fromLabel;
+    }
+
+    geoSearches = [];
+    assert.equal(await labelAfterEdit('Elmwood Park, NJ, United States'), 'Elmwood Park, NJ, United States');
+    assert.deepEqual(geoSearches, []);
+    assert.equal(await labelAfterEdit('Toronto Convention Centre'), 'Toronto, ON, Canada');
+    assert.equal(await labelAfterEdit('Nowhere at all'), undefined);
+});
+
 // ---------- Total page map ----------
 
 function saveRecord(hash, name, travel) {
@@ -354,10 +385,15 @@ function dots(body) {
     return svg ? svg[0].match(/class="travel-map__dot"/g).length : 0;
 }
 
-var ELMWOOD = { from: 'Elmwood Park, NJ', fromAddress: 'Elmwood Park, NJ 07407, USA', fromLat: 40.9040, fromLon: -74.1185, miles: 2 };
-var TORONTO = { from: 'Toronto, ON', fromAddress: 'Toronto, ON, Canada', fromLat: 43.6532, fromLon: -79.3832, miles: 335 };
+var ELMWOOD = { from: 'Elmwood Park, NJ', fromAddress: 'Elmwood Park, NJ 07407, USA', fromLabel: 'Elmwood Park, NJ, United States', fromLat: 40.9040, fromLon: -74.1185, miles: 2 };
+var TORONTO = { from: 'Toronto, ON', fromAddress: '255 Front St W, Toronto, ON M5V 2W6, Canada', fromLabel: 'Toronto, ON, Canada', fromLat: 43.6532, fromLon: -79.3832, miles: 335 };
 
-test('total page maps one dot per origin plus the venue, with no personal details', async function() {
+// The accessible names of the dots, which are also their tooltips.
+function dotLabels(body) {
+    return Array.from(body.matchAll(/class="travel-map__place"[^>]* aria-label="([^"]*)"/g), function(m) { return m[1]; });
+}
+
+test('total page maps one labelled dot per origin plus the venue, with no personal details', async function() {
     await legacyVenueEvent('map', 'optional');
     await saveRecord('map', 'Zebulon', ELMWOOD);
     await saveRecord('map', 'Quentin', ELMWOOD);
@@ -371,7 +407,22 @@ test('total page maps one dot per origin plus the venue, with no personal detail
     assert.match(page.body, /Map of the 2 places/);
     var svg = page.body.match(/<svg class="travel-map__svg"[\s\S]*?<\/svg>/)[0];
     assert.equal(svg.match(/class="travel-map__venue"/g).length, 1);
-    assert.doesNotMatch(page.body, /Zebulon|Quentin|Wilhelmina|Xavier|2010|Elmwood|Toronto/i);
+    assert.deepEqual(dotLabels(page.body), ['Elmwood Park, NJ, United States · 2 people', 'Toronto, ON, Canada']);
+    assert.doesNotMatch(svg.match(/^<svg[^>]*>/)[0], /role="img"/, 'would hide the labels from screen readers');
+    assert.match(page.body, /<script src="\/javascripts\/travel-map\.js" defer>/);
+    assert.doesNotMatch(page.body, /Zebulon|Quentin|Wilhelmina|Xavier|2010|07407|Front St|M5V/i);
+});
+
+test('total page escapes labels, and shows a dot without one but gives it no tooltip', async function() {
+    await legacyVenueEvent('map-escape', 'optional');
+    await saveRecord('map-escape', 'Ann', Object.assign({}, TORONTO, { fromLabel: '"><script>x</script> & Co' }));
+    await saveRecord('map-escape', 'Bob', Object.assign({}, ELMWOOD, { fromLabel: undefined }));
+
+    var page = await request('GET', '/map-escape/total');
+    assert.equal(dots(page.body), 2);
+    assert.deepEqual(dotLabels(page.body), ['&#34;&gt;&lt;script&gt;x&lt;/script&gt; &amp; Co']);
+    assert.doesNotMatch(page.body, /<script>x/);
+    assert.doesNotMatch(page.body, /Elmwood/, 'typed text and address are never a fallback');
 });
 
 test('total page has no map without geocoded records, without a venue, or with the location off', async function() {

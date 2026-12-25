@@ -50,7 +50,7 @@ test('geocode sends the documented request and parses the first result', withEnv
     };
 
     var place = await geo.geocode('  Asheville, NC  ', 'https://diffcalc.example/abc');
-    assert.deepEqual(place, { address: 'Asheville, NC, USA', country: 'United States', state: 'NC', lat: 35.5951, lon: -82.5515 });
+    assert.deepEqual(place, { address: 'Asheville, NC, USA', label: '', country: 'United States', state: 'NC', lat: 35.5951, lon: -82.5515 });
 
     assert.equal(seen.url.origin + seen.url.pathname, 'https://geo.example/api/geocode');
     assert.equal(seen.url.searchParams.get('application'), 'diffcalc');
@@ -80,6 +80,7 @@ test('country and state come from their address components when there are any', 
     var place = await geo.geocode('Toronto');
     assert.equal(place.country, 'Canada');
     assert.equal(place.state, 'ON');
+    assert.equal(place.label, 'Toronto, ON, Canada');
 }));
 
 test('blank search makes no request', withEnv('https://geo.example', 'k', async function() {

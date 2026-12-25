@@ -27,7 +27,7 @@ router.param('hash', function(req, res, next, hash) {
 
 var MAX_PLACE_LENGTH = 200;
 // Fields derived from geocoding "from". They are only ever set by the server.
-var TRAVEL_FIELDS = ['from', 'fromAddress', 'fromLat', 'fromLon', 'miles'];
+var TRAVEL_FIELDS = ['from', 'fromAddress', 'fromLabel', 'fromLat', 'fromLon', 'miles'];
 
 function cleanPlace(value) {
   return (typeof value === 'string' ? value.trim() : '').slice(0, MAX_PLACE_LENGTH);
@@ -83,14 +83,15 @@ function copyTravel(from, to) {
   });
 }
 
-// Geocode the typed origin and store address, coordinates and miles on the
-// record. A failed lookup keeps only the typed text: the clean time is still
+// Geocode the typed origin and store address, map label, coordinates and miles
+// on the record. A failed lookup keeps only the typed text: the clean time is still
 // saved, just without a distance.
 async function applyTravel(record, from, configuration, referrer) {
   record.from = from;
   var place = await geo.geocode(from, referrer);
   if (!place) return;
   record.fromAddress = place.address;
+  if (place.label) record.fromLabel = place.label;
   record.fromLat = place.lat;
   record.fromLon = place.lon;
   record.miles = milesTo(record, configuration);
@@ -233,7 +234,7 @@ router.post("/:hash/submit", async function(req, res) {
 router.get("/:hash/total", async function(req, res) {
   var configuration = await store.getConfig(req.params.hash);
   var results = await store.getAll(req.params.hash);
-  // This page is projected in the room: the view gets places and counts,
+  // This page is projected in the room: the view gets place names and counts,
   // never the records themselves.
   var map = locationShown(configuration)
     ? travelMap.build(travelMap.originsFrom(results), { lat: configuration.venueLat, lon: configuration.venueLon })

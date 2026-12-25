@@ -68,6 +68,45 @@ function stateFromResult(result) {
     return stateFromAddress(result.formatted_address);
 }
 
+// What Google calls a town differs by country: most have a "locality", the UK
+// a "postal_town"; New York's boroughs are only a "sublocality" and some
+// townships only an "administrative_area_level_3".
+var CITY_TYPES = ['locality', 'postal_town', 'sublocality', 'administrative_area_level_3'];
+
+// The first address component of this type, or null.
+function findComponent(result, type) {
+    var components = result && Array.isArray(result.address_components) ? result.address_components : [];
+    return components.find(function(component) {
+        return component && Array.isArray(component.types) && component.types.indexOf(type) !== -1;
+    }) || null;
+}
+
+function longName(component) {
+    return clean(component && (component.long_name || component.short_name));
+}
+
+// "City, State, Country" of one Google geocoding result, for the public map:
+// "Toronto, ON, Canada". Read only from the address components, never from the
+// formatted address, which can hold a street or postal code. Parts the result
+// doesn't have are left out; '' if it has none.
+function labelFromResult(result) {
+    var city = CITY_TYPES.reduce(function(found, type) {
+        return found || longName(findComponent(result, type));
+    }, '');
+
+    var countryComponent = findComponent(result, 'country');
+    var country = countries.find(longName(countryComponent)) || longName(countryComponent);
+
+    var stateComponent = findComponent(result, 'administrative_area_level_1');
+    var state = states.find(country, stateComponent && stateComponent.short_name) ||
+        states.find(country, longName(stateComponent)) || longName(stateComponent);
+
+    // City-states repeat themselves: "Singapore, Singapore", "Berlin, Berlin, Germany".
+    if (state === city || state === country) state = '';
+    if (city === country) city = '';
+    return combine(city, state, country);
+}
+
 function combine(city, state, country) {
     return [city, state, country].filter(Boolean).join(', ');
 }
@@ -121,6 +160,7 @@ module.exports = {
     countryFromResult: countryFromResult,
     stateFromAddress: stateFromAddress,
     stateFromResult: stateFromResult,
+    labelFromResult: labelFromResult,
     combine: combine,
     readLocation: readLocation
 };
