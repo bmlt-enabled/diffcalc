@@ -124,9 +124,21 @@ async function initializeDatabase() {
 
 // Initialize on module load. Every query waits for this so the first
 // request after a deploy never races the venue column migration.
-var ready = initializeDatabase().catch(function(err) {
-    console.log("Database initialization error: " + err);
-});
+// If it fails (database down at startup), the next query tries again.
+var initialized = null;
+
+function ready() {
+    if (!initialized) {
+        initialized = initializeDatabase();
+        initialized.catch(function(err) {
+            console.error("Database initialization error: " + err);
+            initialized = null;
+        });
+    }
+    return initialized;
+}
+
+ready().catch(function() {}); // already logged
 
 var FIELD_MODES = ['off', 'optional', 'required'];
 
@@ -156,6 +168,13 @@ function rowToConfig(row) {
     };
 }
 
+// Every method resolves to its result, and rejects if the database fails (save
+// resolves to the error instead). The callbacks are optional.
+function finish(callback, result) {
+    if (callback != null) callback(result);
+    return result;
+}
+
 module.exports = {
     'fieldMode': fieldMode,
 
@@ -164,7 +183,7 @@ module.exports = {
     // { label, address, country, state, lat, lon }. Leave an optional key undefined
     // to keep what is stored.
     'saveConfig': async function(hash, config, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         // Column names come only from this fixed list, never from input.
@@ -202,7 +221,7 @@ module.exports = {
     },
 
     'getConfig': async function(hash, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         var result = await db.execute({
@@ -212,21 +231,16 @@ module.exports = {
             args: [hash]
         });
 
-        if (result.rows.length > 0) {
-            callback(rowToConfig(result.rows[0]));
-        } else {
-            callback(null);
-        }
+        return finish(callback, result.rows.length > 0 ? rowToConfig(result.rows[0]) : null);
     },
 
     // Submission methods
     'save': async function(hash, key, value, callback) {
-        await ready;
-        var db = getClient();
-
         // Never reject: an unhandled rejection here used to crash the server.
-        // Callers get the error through the callback instead.
+        // Callers get the error as the result instead.
         try {
+            await ready();
+            var db = getClient();
             await db.execute({
                 sql: `INSERT OR REPLACE INTO submissions (hash, key, value) VALUES (?, ?, ?)`,
                 args: [hash, key, JSON.stringify(value)]
@@ -242,7 +256,7 @@ module.exports = {
     },
 
     'getAll': async function(hash, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         var result = await db.execute({
@@ -255,11 +269,11 @@ module.exports = {
             results[row.key] = row.value;
         });
 
-        callback(results);
+        return finish(callback, results);
     },
 
     'export': async function(hash, callback) {
-        await ready;
+        await ready();
         var db = getClient();
         var exportText = "";
 
@@ -277,11 +291,11 @@ module.exports = {
             });
         }
 
-        callback(exportText);
+        return finish(callback, exportText);
     },
 
     'get': async function(hash, key, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         var result = await db.execute({
@@ -289,15 +303,11 @@ module.exports = {
             args: [hash, key]
         });
 
-        if (result.rows.length > 0) {
-            callback(JSON.parse(result.rows[0].value));
-        } else {
-            callback(null);
-        }
+        return finish(callback, result.rows.length > 0 ? JSON.parse(result.rows[0].value) : null);
     },
 
     'delete': async function(hash, key, callback) {
-        await ready;
+        await ready();
         var db = getClient();
 
         var result = await db.execute({
@@ -305,6 +315,6 @@ module.exports = {
             args: [hash, key]
         });
 
-        if (callback != null) callback(result.rowsAffected);
+        return finish(callback, result.rowsAffected);
     }
 };
