@@ -25,6 +25,13 @@
         "devDependencies"
       ],
       "automerge": true
+    },
+    {
+      "description": "Tests use a local database file, not Turso, so a person checks these.",
+      "matchPackageNames": [
+        "@libsql/client"
+      ],
+      "automerge": false
     }
   ]
 }
